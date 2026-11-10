@@ -1359,9 +1359,10 @@ class EntityManager {
         // SAFETY: Only log as a script-owned candidate if it's explicitly a script device
         // identifier. This protects the main "JS Automations" system device from ever being
         // treated as a pruning candidate.
-        const identifiers = device.identifiers
-          .filter((idPair: any) => idPair[1].includes('_script_'))
-          .map((idPair: any) => idPair[1]);
+        // Identifiers are [domain, id] pairs, but older registry data can hold plain strings.
+        const identifiers = (device.identifiers as any[])
+          .map((idPair) => (Array.isArray(idPair) ? idPair[1] : idPair))
+          .filter((id): id is string => typeof id === 'string' && id.includes('_script_'));
 
         if (identifiers.length > 0) {
           // In MQTT Discovery, devices are automatically removed when all associated

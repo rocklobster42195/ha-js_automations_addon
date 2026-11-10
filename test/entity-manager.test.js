@@ -153,3 +153,19 @@ test('on MQTT connect the steps run in order, once each, and a failure is logged
   await em.onMqttConnected();
   assert.ok(t.logs.some((l) => l.level === 'warn' && /boom/.test(l.message)));
 });
+
+test('cleanupOrphanedDevices copes with identifiers given as plain strings or incomplete pairs', async () => {
+  const t = make({
+    devices: [
+      { id: 'd1', name: 'A', manufacturer: 'JS Automations', identifiers: ['jsa_script_a'] },
+      { id: 'd2', name: 'B', manufacturer: 'JS Automations', identifiers: [['mqtt']] },
+      { id: 'd3', name: 'C', manufacturer: 'JS Automations', identifiers: [['mqtt', 'jsa_script_c']] },
+    ],
+    registry: [],
+  });
+  await t.em.cleanupOrphanedDevices();
+  assert.ok(
+    t.logs.some((l) => /Device C will be auto-removed/.test(l.message)),
+    'the well-formed device is still reported'
+  );
+});
