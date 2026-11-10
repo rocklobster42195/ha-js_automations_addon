@@ -135,6 +135,12 @@ class EntityManager {
    */
   async onMqttConnected(): Promise<void> {
     try {
+      // Scripts usually start before the broker is up, so their 'online' publish from handleScriptLifecycle
+      // was skipped (or an old retained 'offline' is still on the broker). Announce the running ones again.
+      for (const file of this.workerManager.workers?.keys() ?? []) {
+        const slug = toScriptSlug(path.basename(file, path.extname(file)));
+        this.mqttManager.publish(`jsa/script/${slug}/status`, 'online', { retain: true });
+      }
       await this.startupAudit();
       const activeScripts = this.workerManager.getScripts().map((p) => path.basename(p, path.extname(p)));
       // When HA and MQTT are ready this ends with createExposedEntities() (which creates the system entities

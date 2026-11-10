@@ -185,3 +185,21 @@ test('registration still publishes the entity when the area lookup fails', async
   assert.equal(configs[0][1].device.suggested_area, undefined, 'area hint is skipped, not guessed');
   assert.ok(t.em.workerManager.registerEntity, 'entity registration is not aborted');
 });
+
+test('after an MQTT (re)connect every running script is announced as online again', async () => {
+  const t = make();
+  const em = t.em;
+  em.workerManager.workers = new Map([
+    ['a.ts', {}],
+    ['My Script.js', {}],
+  ]);
+  em.workerManager.getScripts = () => [];
+  em.startupAudit = async () => {};
+  em.cleanupOrphanedEntities = async () => true;
+  await em.onMqttConnected();
+  const status = t.published.filter(([topic]) => topic.startsWith('jsa/script/'));
+  assert.deepEqual(status, [
+    ['jsa/script/a/status', 'online'],
+    ['jsa/script/my_script/status', 'online'],
+  ]);
+});
