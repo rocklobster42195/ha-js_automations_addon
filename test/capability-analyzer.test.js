@@ -40,6 +40,12 @@ test('comments and the leading JSDoc header are ignored', () => {
   assert.deepEqual(detect(src), []);
 });
 
+test('// inside a string (URL) does not hide the rest of the line', () => {
+  assert.deepEqual(detect("const u = 'http://x'; ha.fs.write('a', 'b');"), ['fs:write']);
+  assert.deepEqual(detect('const u = `http://x/${id}`; execSync(u);'), ['exec']);
+  assert.deepEqual(detect("ha.log('a'); // execSync('x')"), [], 'a real trailing comment is still removed');
+});
+
 test('multiple capabilities keep a stable order', () => {
   assert.deepEqual(detect("fetch(1); ha.mqtt.publish('a','b'); ha.fs.write('a','b'); execSync('x')"), [
     'network',
