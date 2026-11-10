@@ -345,8 +345,8 @@ test('read tools expose scripts, logs, events, entities and docs', async (t) => 
     assert.match((await call('get_store', { key: 'guest_mode' })).text, /^guest_mode/);
     const none = (await call('get_store', { search: 'zzz' })).text;
     assert.match(none, /^No matching store entries\./);
-    assert.match(none, /assistants cannot create store entries/, 'the empty answer teaches the rule');
-    assert.match(none, /ha\.persistent\(key, DEFAULT\)/);
+    assert.match(none, /Check the key or search text/, 'a miss on a non-empty store points at the filter');
+    assert.ok(!none.includes('cannot create'), 'a filter miss does not lecture about store creation');
     const tool = (await client.listTools()).tools.find((x) => x.name === 'get_store');
     assert.match(tool.description, /cannot create or change store entries/);
     delete settings.mcp.tool_get_store;

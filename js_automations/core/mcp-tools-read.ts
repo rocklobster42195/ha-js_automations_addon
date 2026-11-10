@@ -9,6 +9,7 @@ import { isSensitiveName, maskDeep, maskWithNotice } from './mcp-secret-filter';
 import { missingScriptMessage, resolveScript } from './mcp-script-files';
 import { buildScriptList, type WorkerManagerInstance } from './script-list';
 import { readNotes } from './script-notes';
+import { STORE_POLICY, emptyStoreAnswer } from './mcp-store-policy';
 import { cardBase, listCardNames, mainCardName, readCardFile } from './card-files';
 import ScriptHeaderParser from './script-header-parser';
 import type CardManager from './card-manager';
@@ -411,8 +412,8 @@ export function registerReadTools(protocol: McpProtocol, deps: McpReadToolDeps):
     description:
       'Lists the values in the shared ha.store (used by scripts for config and state). Values stored as secrets are never ' +
       'returned, and values under key names that look like credentials (token, password, secret, api key…) are masked. ' +
-      'Read-only: an assistant cannot create or change store entries. A script creates its own (empty) config with ha.persistent() on its ' +
-      'first start and the user fills in credentials in the Store Explorer.',
+      'Read-only. ' +
+      STORE_POLICY,
     inputSchema: {
       key: z.string().optional().describe('Exact key to read'),
       search: z.string().optional().describe('Case-insensitive text the key must contain'),
@@ -424,11 +425,8 @@ export function registerReadTools(protocol: McpProtocol, deps: McpReadToolDeps):
         ([key]) => (!args.key || key === args.key) && (!needle || key.toLowerCase().includes(needle))
       );
       if (!entries.length) {
-        return text(
-          'No matching store entries. If a script needs one: assistants cannot create store entries. The script must create its own ' +
-            '(empty) config with ha.persistent(key, DEFAULT) on its first start; for credentials it warns until the user has filled them in ' +
-            'with the Store Explorer. Never rely on an entry created by hand.'
-        );
+        const all = storeManager.getAllPublic();
+        return text(emptyStoreAnswer(Boolean(args.key || needle), Object.keys(all).length > 0));
       }
       const lines = entries.slice(0, 200).map(([key, e]) => {
         let value: string;
