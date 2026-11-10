@@ -169,3 +169,19 @@ test('cleanupOrphanedDevices copes with identifiers given as plain strings or in
     'the well-formed device is still reported'
   );
 });
+
+test('registration still publishes the entity when the area lookup fails', async () => {
+  const t = make();
+  t.em.haConnection.getHAMetadata = async () => {
+    throw new Error('websocket down');
+  };
+  await t.em.handleDynamicEntity({
+    filename: 'a.ts',
+    entityId: 'sensor.foo',
+    config: { name: 'Foo', device: true, area: 'Kitchen' },
+  });
+  const configs = t.published.filter(([topic, payload]) => topic === 'homeassistant/sensor/foo/config' && payload);
+  assert.equal(configs.length, 1, 'discovery config is published');
+  assert.equal(configs[0][1].device.suggested_area, undefined, 'area hint is skipped, not guessed');
+  assert.ok(t.em.workerManager.registerEntity, 'entity registration is not aborted');
+});

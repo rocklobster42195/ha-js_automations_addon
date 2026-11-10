@@ -82,7 +82,15 @@ class EntityManager {
 
     this.workerManager.on('script_start', (data: any) => this.handleScriptLifecycle(data, 'start'));
     this.workerManager.on('script_exit', (data: any) => this.handleScriptLifecycle(data, 'stop'));
-    this.workerManager.on('create_entity', (data: any) => this.handleDynamicEntity(data));
+    this.workerManager.on('create_entity', (data: any) => {
+      this.handleDynamicEntity(data).catch((err: Error) => {
+        this.workerManager.emit('log', {
+          source: 'System',
+          message: `[EntityManager] Registering ${data?.entityId} failed: ${err.message}`,
+          level: 'error',
+        });
+      });
+    });
     this.workerManager.on('update_entity_state', (data: any) => this.handleEntityStateUpdate(data));
     this.workerManager.on('request_device_cleanup', (name: string) => this.checkDeviceCleanup(name));
     this.workerManager.on('sweep_entity_removed', (entityId: string) => {
@@ -360,10 +368,19 @@ class EntityManager {
     // For device entities: set suggested_area as a discovery-time hint.
     // Standalone entities get their area set post-registration via WebSocket API.
     if (payload.device && (config.area || config.suggested_area)) {
-      const { areas } = await this.haConnection.getHAMetadata();
-      const areaName = config.area || config.suggested_area;
-      const areaId = this.resolveId(areaName, areas as any[], 'area_id');
-      if (areaId) payload.device.suggested_area = areaName;
+      try {
+        const { areas } = await this.haConnection.getHAMetadata();
+        const areaName = config.area || config.suggested_area;
+        const areaId = this.resolveId(areaName, areas as any[], 'area_id');
+        if (areaId) payload.device.suggested_area = areaName;
+      } catch (err: any) {
+        // Only a hint: the post-registration step applies the area again once HA answers.
+        this.workerManager.emit('log', {
+          source: 'System',
+          message: `[EntityManager] Could not resolve area for ${entityId}: ${err.message}`,
+          level: 'warn',
+        });
+      }
     }
 
     // Check for potential icon conflicts with device_class
