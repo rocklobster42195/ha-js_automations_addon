@@ -19,6 +19,13 @@ import type MqttManager from './mqtt-manager';
 import type CompilerManager from './compiler-manager';
 import type BlocklyCompiler from './blockly-compiler';
 
+/** Same slug the device identifier / unique_id of a script uses (jsa_script_<slug>, jsa_<slug>_<object>). */
+const toScriptSlug = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-z0-9_]/g, '');
+
 interface SystemServiceLike {
   on(event: 'system_stats_updated', listener: (stats: any) => void): void;
 }
@@ -218,10 +225,7 @@ class EntityManager {
         ? meta.name
         : scriptNameRaw.replace(/[_-]/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase());
 
-    const scriptSlug = scriptNameRaw
-      .toLowerCase()
-      .replace(/\s+/g, '_')
-      .replace(/[^a-z0-9_]/g, '');
+    const scriptSlug = toScriptSlug(scriptNameRaw);
 
     // Extract domain and the object part (everything after the first dot)
     const domain = entityId.split('.')[0];
@@ -410,8 +414,14 @@ class EntityManager {
           .replace(/^_|_$/g, '');
         const nameEntityId = `${domain}.${nameSlug}`;
         if (nameEntityId !== entityId) {
+          // Only this script's own leftovers: another script's entity (or a live one of ours) can legitimately
+          // sit at the same name-slug entity_id and must never be removed here.
           const staleByName = entityReg.find(
-            (e) => e.entity_id === nameEntityId && e.unique_id?.startsWith('jsa_') && e !== staleById
+            (e) =>
+              e.entity_id === nameEntityId &&
+              e.unique_id?.startsWith(`jsa_${scriptSlug}_`) &&
+              e !== staleById &&
+              !this.workerManager.nativeEntities.has(nameEntityId)
           );
           if (staleByName) await removeStale(staleByName);
         }
@@ -1083,7 +1093,7 @@ class EntityManager {
     // CLEANUP RELIC: Specifically target stubborn legacy entities or prefixed ghost variations.
     // This part targets entities from the old custom integration (platform === 'js_automations').
     const stubbornEntities = entityReg.filter(
-      (e) => e.entity_id.includes('js_automations_') || (e.platform === null && e.entity_id.startsWith('sensor.jsa_'))
+      (e) => e.platform === 'js_automations' || (e.platform === null && e.entity_id.startsWith('sensor.jsa_'))
     );
 
     for (const ghost of stubbornEntities) {
@@ -1117,7 +1127,8 @@ class EntityManager {
     this.workerManager.saveRegistry();
 
     const deviceMap = new Map(deviceReg.map((d) => [d.id, d]));
-    const lowerActiveScripts = activeScriptNames.map((n) => n.toLowerCase());
+    // Compared as slugs: the device identifier carries the slug, the active list the raw file basename.
+    const lowerActiveScripts = activeScriptNames.map(toScriptSlug);
     const noActiveScripts = lowerActiveScripts.length === 0;
 
     // Filter for entities owned by our system (legacy platform or MQTT jsa_ prefix)
@@ -1216,7 +1227,7 @@ class EntityManager {
       // (e.g. created by an older code version before the object_id fix).
       // We find any local registry entry whose unique_id matches — if the entity_id
       // differs from what HA has, remove the stale HA entry so it gets recreated correctly.
-      if (!isRelic && lowerActiveScripts.includes(scriptName.toLowerCase())) {
+      if (!isRelic && lowerActiveScripts.includes(toScriptSlug(scriptName))) {
         const localEntry = Array.from(this.workerManager.nativeEntities.entries()).find(
           ([, payload]: [string, any]) => payload?.unique_id === entity.unique_id
         );
@@ -1233,7 +1244,7 @@ class EntityManager {
         continue; // Active-script entities are managed elsewhere; never orphan-remove them
       }
 
-      if (isRelic || !lowerActiveScripts.includes(scriptName.toLowerCase())) {
+      if (isRelic || !lowerActiveScripts.includes(toScriptSlug(scriptName))) {
         const action = isRelic ? 'Removing integration relic' : 'Removing orphaned MQTT entity from HA registry';
         this.workerManager.emit('log', {
           source: 'System',
@@ -1264,7 +1275,7 @@ class EntityManager {
         // Find the actual filename (js or ts) from the manager's map
         const fileName = Array.from(this.workerManager.scriptEntityMap.keys()).find((k) => {
           const base = path.basename(k, path.extname(k));
-          return base.toLowerCase() === scriptName!.toLowerCase();
+          return toScriptSlug(base) === toScriptSlug(scriptName!);
         });
         if (fileName) {
           await this.workerManager.removeScriptEntities(fileName);
@@ -1277,7 +1288,7 @@ class EntityManager {
     // Snapshot the entries first to avoid modifying the map while iterating.
     for (const [file, entityIds] of [...this.workerManager.scriptEntityMap.entries()]) {
       if (file === 'system') continue;
-      const basename = path.basename(file, path.extname(file)).toLowerCase();
+      const basename = toScriptSlug(path.basename(file, path.extname(file)));
       if (!lowerActiveScripts.includes(basename) && entityIds.size > 0) {
         this.workerManager.emit('log', {
           source: 'System',

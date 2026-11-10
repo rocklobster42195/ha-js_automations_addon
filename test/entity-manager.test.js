@@ -1,0 +1,119 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const EntityManager = require('../js_automations/core/entity-manager');
+
+// EntityManager's constructor starts a file watcher and wires up half the kernel; the methods under test only
+// need their collaborators, so build the object without running it.
+function make({ registry = [], devices = [], states = {} } = {}) {
+  const em = Object.create(EntityManager.prototype);
+  const removed = [];
+  const published = [];
+  const logs = [];
+  const removedScripts = [];
+  let readyReads = 0;
+
+  em.haConnection = {
+    // handleDynamicEntity re-reads isReady after the audit to start a polling loop; only the first read is true,
+    // so no timers outlive the test.
+    get isReady() {
+      return readyReads++ === 0;
+    },
+    states,
+    getEntityRegistry: async () => registry,
+    getDeviceRegistry: async () => devices,
+    getHAMetadata: async () => ({ areas: [], labels: [] }),
+    removeEntity: async (id) => removed.push(id),
+    deleteState: async () => {},
+  };
+  em.mqttManager = {
+    isConnected: true,
+    publish: (topic, payload) => published.push([topic, payload]),
+    publishEntityState: () => {},
+  };
+  em.workerManager = {
+    scriptsDir: '/nonexistent-scripts-dir',
+    nativeEntities: new Map(),
+    scriptEntityMap: new Map(),
+    lastPublishedEntityState: new Map(),
+    emit: (_event, data) => logs.push(data),
+    registerEntity: () => {},
+    saveRegistry: () => {},
+    removeScriptEntities: async (file) => removedScripts.push(file),
+  };
+  em.stateManager = { registerEntity: () => {} };
+  em.createExposedEntities = async () => {};
+  return { em, removed, published, logs, removedScripts };
+}
+
+test('registering an entity never removes a different script’s entity that happens to sit at the name-slug id', async () => {
+  const t = make({
+    registry: [{ entity_id: 'sensor.temperature', unique_id: 'jsa_b_temperature', platform: 'mqtt' }],
+  });
+  await t.em.handleDynamicEntity({
+    filename: 'a.ts',
+    entityId: 'sensor.foo',
+    config: { name: 'Temperature' },
+  });
+  assert.deepEqual(t.removed, [], 'script B’s sensor.temperature must survive');
+});
+
+test('registering still clears this script’s own stale name-slug entity', async () => {
+  const t = make({
+    registry: [{ entity_id: 'sensor.temperature', unique_id: 'jsa_a_legacy_temperature', platform: 'mqtt' }],
+  });
+  await t.em.handleDynamicEntity({
+    filename: 'a.ts',
+    entityId: 'sensor.foo',
+    config: { name: 'Temperature' },
+  });
+  assert.deepEqual(t.removed, ['sensor.temperature']);
+});
+
+test('registering protects a live entity of the same script that sits at the name-slug id', async () => {
+  const t = make({
+    registry: [{ entity_id: 'sensor.temperature', unique_id: 'jsa_a_temperature', platform: 'mqtt' }],
+  });
+  t.em.workerManager.nativeEntities.set('sensor.temperature', {});
+  await t.em.handleDynamicEntity({
+    filename: 'a.ts',
+    entityId: 'sensor.foo',
+    config: { name: 'Temperature' },
+  });
+  assert.deepEqual(t.removed, []);
+});
+
+test('ghost purge only touches the legacy integration, not any entity with js_automations_ in its id', async () => {
+  const t = make({
+    registry: [
+      { entity_id: 'sensor.js_automations_backup_status', unique_id: 'custom-1', platform: 'template' },
+      { entity_id: 'sensor.js_automations_old', unique_id: 'js_automations_sensor_old', platform: 'js_automations' },
+    ],
+  });
+  await t.em.cleanupOrphanedEntities(['demo']);
+  assert.ok(!t.removed.includes('sensor.js_automations_backup_status'), 'foreign entity must survive');
+  assert.ok(t.removed.includes('sensor.js_automations_old'), 'legacy integration entity is still purged');
+});
+
+test('orphan cleanup keeps entities of active scripts whose file names are not plain slugs', async () => {
+  for (const [file, slug] of [
+    ['my-script', 'myscript'],
+    ['my script', 'my_script'],
+    ['My_Script', 'my_script'],
+  ]) {
+    const t = make({
+      registry: [{ entity_id: 'sensor.x', unique_id: `jsa_${slug}_x`, platform: 'mqtt', device_id: 'd1' }],
+      devices: [{ id: 'd1', manufacturer: 'JS Automations', identifiers: [['mqtt', `jsa_script_${slug}`]] }],
+    });
+    await t.em.cleanupOrphanedEntities([file]);
+    assert.deepEqual(t.removed, [], `script "${file}" is active, its entity must stay`);
+  }
+});
+
+test('orphan cleanup still removes entities of scripts that no longer exist', async () => {
+  const t = make({
+    registry: [{ entity_id: 'sensor.x', unique_id: 'jsa_gone_x', platform: 'mqtt', device_id: 'd1' }],
+    devices: [{ id: 'd1', manufacturer: 'JS Automations', identifiers: [['mqtt', 'jsa_script_gone']] }],
+  });
+  await t.em.cleanupOrphanedEntities(['other']);
+  assert.deepEqual(t.removed, ['sensor.x']);
+});
