@@ -184,6 +184,8 @@ test('zip-slip: an entry escaping the scratch directory is never extracted', asy
   const s = setup();
   const evil = path.join(tmpdir(), 'jsa-zipslip-evil.txt');
   try {
+    const tmpRoot = path.join(tmpdir(), '.restore-tmp');
+    const before = existsSync(tmpRoot) ? readdirSync(tmpRoot).length : 0;
     const zip = rawZip({ '../../jsa-zipslip-evil.txt': 'pwned', 'ok.js': '1' });
     let result;
     try {
@@ -192,6 +194,12 @@ test('zip-slip: an entry escaping the scratch directory is never extracted', asy
       assert.match(e.message, /invalid relative path/); // yauzl strict names reject it outright
     }
     if (result) assert.deepEqual(result.diff.added, ['ok.js']);
+    if (!result)
+      assert.equal(
+        existsSync(tmpRoot) ? readdirSync(tmpRoot).length : 0,
+        before,
+        'failed extraction leaves no scratch dir'
+      );
     assert.equal(existsSync(evil), false);
     assert.equal(existsSync(path.join(s.scripts, '..', 'jsa-zipslip-evil.txt')), false);
   } finally {
