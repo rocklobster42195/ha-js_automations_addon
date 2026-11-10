@@ -76,14 +76,8 @@ class EntityManager {
 
     new ScriptCommandRouter(workerManager as any, stateManager, haConnection as any, mqttManager as any);
 
-    this.mqttManager.on('status_change', async (status: any) => {
-      if (status.connected) {
-        await this.startupAudit();
-        this.createSystemEntities();
-        const activeScripts = this.workerManager.getScripts().map((p) => path.basename(p, path.extname(p)));
-        this.cleanupOrphanedEntities(activeScripts);
-        this.createExposedEntities();
-      }
+    this.mqttManager.on('status_change', (status: any) => {
+      if (status.connected) void this.onMqttConnected();
     });
 
     this.workerManager.on('script_start', (data: any) => this.handleScriptLifecycle(data, 'start'));
@@ -124,6 +118,28 @@ class EntityManager {
       }
     );
     this.watcher.start();
+  }
+
+  /**
+   * Runs the entity sync after every (re)connect of the MQTT broker: registry audit, orphan cleanup,
+   * then the exposed + system entities. The steps run one after the other and never reject, because
+   * nothing awaits this from the event handler.
+   */
+  async onMqttConnected(): Promise<void> {
+    try {
+      await this.startupAudit();
+      const activeScripts = this.workerManager.getScripts().map((p) => path.basename(p, path.extname(p)));
+      // When HA and MQTT are ready this ends with createExposedEntities() (which creates the system entities
+      // too). If it was skipped, create them here so the sync still happens.
+      const ran = await this.cleanupOrphanedEntities(activeScripts);
+      if (!ran) await this.createExposedEntities();
+    } catch (err: any) {
+      this.workerManager.emit('log', {
+        source: 'System',
+        message: `[EntityManager] Entity sync after MQTT connect failed: ${err.message}`,
+        level: 'warn',
+      });
+    }
   }
 
   /**
@@ -1076,10 +1092,11 @@ class EntityManager {
    * Compares the Home Assistant entity registry with local scripts.
    * 1. Removes entities in HA that no longer have a corresponding script file.
    * 2. Ensures all @expose entities exist (Self-Healing).
+   * @returns false when skipped because HA or MQTT is not connected, true after a full run.
    */
-  async cleanupOrphanedEntities(activeScriptNames: string[]): Promise<void> {
+  async cleanupOrphanedEntities(activeScriptNames: string[]): Promise<boolean> {
     // Ensure connection to both HA (for registry access) and MQTT (for purging retained messages).
-    if (!this.haConnection.isReady || !this.mqttManager.isConnected) return;
+    if (!this.haConnection.isReady || !this.mqttManager.isConnected) return false;
 
     this.workerManager.emit('log', {
       source: 'System',
@@ -1303,6 +1320,7 @@ class EntityManager {
     await this.cleanupOrphanedDevices();
 
     await this.createExposedEntities();
+    return true;
   }
 
   /**

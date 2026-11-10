@@ -117,3 +117,39 @@ test('orphan cleanup still removes entities of scripts that no longer exist', as
   await t.em.cleanupOrphanedEntities(['other']);
   assert.deepEqual(t.removed, ['sensor.x']);
 });
+
+test('on MQTT connect the steps run in order, once each, and a failure is logged instead of rejecting', async () => {
+  const calls = [];
+  const t = make();
+  const em = t.em;
+  em.workerManager.getScripts = () => ['/s/a.ts', '/s/b.js'];
+  em.startupAudit = async () => {
+    await new Promise((r) => setTimeout(r, 20));
+    calls.push('audit');
+  };
+  em.createSystemEntities = async () => calls.push('system');
+  em.cleanupOrphanedEntities = async (active) => {
+    calls.push(`cleanup:${active.join(',')}`);
+    return true;
+  };
+  em.createExposedEntities = async () => calls.push('exposed');
+
+  await em.onMqttConnected();
+  assert.deepEqual(calls, ['audit', 'cleanup:a,b'], 'cleanup already creates system + exposed entities itself');
+
+  // cleanup skipped (HA not ready): the exposed entities must still be created
+  calls.length = 0;
+  em.cleanupOrphanedEntities = async () => {
+    calls.push('cleanup');
+    return false;
+  };
+  await em.onMqttConnected();
+  assert.deepEqual(calls, ['audit', 'cleanup', 'exposed']);
+
+  // a failing step does not escape as an unhandled rejection
+  em.startupAudit = async () => {
+    throw new Error('boom');
+  };
+  await em.onMqttConnected();
+  assert.ok(t.logs.some((l) => l.level === 'warn' && /boom/.test(l.message)));
+});
