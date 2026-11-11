@@ -101,6 +101,7 @@ js_automations/core/mcp-tools-control.js
 js_automations/core/mcp-tools-write.js
 js_automations/core/mcp-prompts.js
 js_automations/core/mcp-store-policy.js
+js_automations/core/host-ports.js
 js_automations/core/mcpb-builder.js
 js_automations/core/mcp-feedback-store.js
 js_automations/core/mcp-tools-feedback.js
