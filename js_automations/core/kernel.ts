@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { Server as SocketIOServer } from 'socket.io';
 import config from './config';
+import hostPorts = require('./host-ports');
 import ScriptHeaderParser from './script-header-parser';
 
 // Ensure base directories exist before any manager is initialized
@@ -463,6 +464,14 @@ class Kernel extends EventEmitter {
     this.systemService.start();
     this.backupManager.start();
     this.mcpManager.init();
+    // The host ports can differ from the container ports (Network settings in HA): read them, then let open UIs refresh.
+    void hostPorts.refresh().then(() => {
+      this.mcpManager.emit('status_changed', this.mcpManager.getStatus());
+      this.webhookManager.emit('config_changed', {
+        ...this.webhookManager.getPortInfo(),
+        externalUrl: this.webhookManager.getExternalUrl(),
+      });
+    });
 
     console.log('🚀 Kernel starting application...');
 

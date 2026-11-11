@@ -6,6 +6,7 @@ interface McpStatus {
   enabled: boolean;
   running: boolean;
   port: number;
+  published?: boolean;
   path: string;
   externalUrl: string;
   allowlist: string[];
@@ -265,6 +266,16 @@ export class McpPanel extends LitElement {
                 >`
           }
         </div>
+        ${
+          s.published === false
+            ? html`<div class="hint">
+                ${this._t(
+                  'settings.mcp_panel.not_published',
+                  'Port 3002 is not published, so nothing can connect from outside. In Home Assistant open the add-on → Configuration → Network and enter a port for 3002.'
+                )}
+              </div>`
+            : nothing
+        }
         <div class="row">
           <span class="label">${this._t('settings.mcp_panel.endpoint', 'Endpoint')}</span>
           <span class="value wrap">${this._endpoint}</span>

@@ -1761,7 +1761,7 @@ const _webhookHandlers = new Map<string, (req: any, res: any) => any>(); // id -
   };
 
   /**
-   * Registers a webhook endpoint at :3001/webhook/<id> (fixed port). See ha-api.d.ts for details.
+   * Registers a webhook endpoint at :3001/webhook/<id> (container port; the host port can differ, see host-ports.ts). See ha-api.d.ts for details.
    */
   ha.onWebhook = (id: string, optionsOrHandler: any, maybeHandler?: any) => {
     _checkWebhookPermission();

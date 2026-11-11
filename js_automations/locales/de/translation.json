@@ -396,13 +396,13 @@
     },
     "webhook": {
       "external_url": "Externe URL",
-      "external_url_desc": "Basis-URL, die im Webhook-Panel zum Kopieren angezeigt wird (z.B. https://meine-ha.example.com). Nur hinter einem Reverse Proxy nötig. Der Webhook-Server lauscht immer auf Port 3001 (fix, siehe Netzwerk-Konfiguration des Add-ons).",
+      "external_url_desc": "Basis-URL, die im Webhook-Panel zum Kopieren angezeigt wird (z.B. https://meine-ha.example.com). Nur hinter einem Reverse Proxy nötig. Der Webhook-Server lauscht im Add-on auf Port 3001; den von außen erreichbaren Port kannst du in Home Assistant in den Netzwerk-Einstellungen des Add-ons ändern.",
       "trust_proxy": "Reverse Proxy vertrauen",
       "trust_proxy_desc": "Liest die echte Aufrufer-IP aus X-Forwarded-For. Nur aktivieren, wenn tatsächlich ein vertrauenswürdiger Reverse Proxy vor dem Webhook-Port steht — sonst können Aufrufer ihre IP fälschen."
     },
     "mcp": {
       "enabled": "MCP-Server aktivieren",
-      "enabled_desc": "Erlaubt KI-Clients (z.B. Claude Desktop), Skripte zu lesen und zu steuern. Der Server lauscht auf Port 3002 (fix, siehe Netzwerk-Konfiguration des Add-ons). Zugriffstoken und Einrichtung findest du direkt darunter.",
+      "enabled_desc": "Erlaubt KI-Clients (z.B. Claude Desktop), Skripte zu lesen und zu steuern. Der Server lauscht im Add-on auf Port 3002; den von außen erreichbaren Port kannst du in Home Assistant in den Netzwerk-Einstellungen des Add-ons ändern. Zugriffstoken und Einrichtung findest du direkt darunter.",
       "external_url": "Externe URL",
       "external_url_desc": "Basis-URL, die im MCP-Tab angezeigt wird (z.B. https://mcp.example.com). Nur hinter einem Reverse Proxy oder Tunnel nötig.",
       "trust_proxy": "Reverse Proxy vertrauen",
@@ -566,6 +566,7 @@
       "status": "Status",
       "running": "läuft auf Port {{port}}",
       "not_running": "läuft noch nicht (startet gerade, oder Port {{port}} ist noch vom anderen Add-on belegt)",
+      "not_published": "Port 3002 ist nicht veröffentlicht, deshalb kann sich von außen nichts verbinden. In Home Assistant beim Add-on unter Konfiguration → Netzwerk einen Port für 3002 eintragen.",
       "endpoint": "Endpunkt",
       "token": "Zugriffstoken",
       "copy": "Kopieren",
@@ -717,6 +718,7 @@
     "mqtt_hint": "Warte auf MQTT-Nachrichten...",
     "mqtt_no_filter": "Topic im Filter-Feld eingeben, z.B. jsa/# oder shellies/+/status",
     "webhook_no_webhooks": "Keine Webhooks registriert. ha.onWebhook() in einem Skript aufrufen, um es hier zu sehen.",
+    "webhook_not_published": "Port 3001 ist nicht veröffentlicht, deshalb sind Webhooks von außen nicht erreichbar. In Home Assistant beim Add-on unter Konfiguration → Netzwerk einen Port für 3001 eintragen.",
     "webhook_never": "nie",
     "webhook_inactive": "inaktiv",
     "webhook_public": "öffentlich / ungeschützt",

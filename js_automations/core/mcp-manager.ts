@@ -6,10 +6,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { EventEmitter } from 'events';
 import { RequestGuard, ipAllowed, tokensMatch } from './request-guard';
+import hostPorts = require('./host-ports');
 
-// Fixed, not user-configurable: the container only publishes ports declared in
-// config.yaml `ports:` (same reason as WEBHOOK_PORT in webhook-manager.ts). JSA_MCP_PORT only
-// exists so tests can run in parallel on free ports.
+// The container port is fixed (config.yaml `ports:`, same reason as WEBHOOK_PORT in webhook-manager.ts);
+// JSA_MCP_PORT only exists so tests can run in parallel on free ports. The HOST port can be changed in the
+// add-on's Network settings in Home Assistant and is what clients must use: see host-ports.ts.
 const MCP_PORT = Number(process.env.JSA_MCP_PORT) || 3002;
 const MCP_PATH = '/mcp';
 const BODY_LIMIT = '2mb'; // script sources can be large
@@ -40,7 +41,10 @@ interface TokenFile {
 interface McpStatus {
   enabled: boolean;
   running: boolean;
+  /** Host port clients connect to (see host-ports.ts). */
   port: number;
+  /** false when Home Assistant does not publish the port (Network settings), so nothing can connect from outside. */
+  published: boolean;
   path: string;
   externalUrl: string;
   allowlist: string[];
@@ -266,8 +270,9 @@ class McpManager extends EventEmitter {
     return !!this._settings().enabled;
   }
 
+  /** Port clients connect to from outside (the host side of the mapping, see host-ports.ts). */
   getPort(): number {
-    return MCP_PORT;
+    return hostPorts.get(MCP_PORT).port;
   }
 
   getExternalUrl(): string {
@@ -278,7 +283,8 @@ class McpManager extends EventEmitter {
     return {
       enabled: !!this._settings().enabled,
       running: !!this.server?.listening,
-      port: MCP_PORT,
+      port: hostPorts.get(MCP_PORT).port,
+      published: hostPorts.get(MCP_PORT).published,
       path: MCP_PATH,
       externalUrl: this.getExternalUrl(),
       allowlist: this._allowlist(),

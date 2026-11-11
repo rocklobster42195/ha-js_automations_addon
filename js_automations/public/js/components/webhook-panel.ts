@@ -1,4 +1,4 @@
-import { LitElement, html, css } from 'lit';
+import { LitElement, html, css, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { mdiStylesheetLink } from './mdi';
 
@@ -146,6 +146,7 @@ export class WebhookPanel extends LitElement {
   `;
 
   @state() private _port = 3001;
+  @state() private _published = true;
   @state() private _externalUrl = '';
   @state() private _webhooks: Webhook[] = [];
   @state() private _revealedTokens: Map<string, string> = new Map();
@@ -186,10 +187,14 @@ export class WebhookPanel extends LitElement {
         this._webhooks = [...this._webhooks];
       }
     });
-    window.socket.on('webhook_config_changed', ({ port, externalUrl }: { port: number; externalUrl: string }) => {
-      this._port = port;
-      this._externalUrl = externalUrl;
-    });
+    window.socket.on(
+      'webhook_config_changed',
+      ({ port, published, externalUrl }: { port: number; published?: boolean; externalUrl: string }) => {
+        this._port = port;
+        this._published = published !== false;
+        this._externalUrl = externalUrl;
+      }
+    );
   };
 
   private async _load(): Promise<void> {
@@ -197,6 +202,7 @@ export class WebhookPanel extends LitElement {
       const res = await window.apiFetch!('api/webhooks');
       const data = await res.json();
       this._port = data.port;
+      this._published = data.published !== false;
       this._externalUrl = data.externalUrl;
       this._webhooks = data.webhooks;
       // Same reasoning as the webhook_registry_changed handler above - a
@@ -373,6 +379,16 @@ export class WebhookPanel extends LitElement {
   render() {
     return html`
       ${mdiStylesheetLink}
+      ${
+        !this._published && !this._externalUrl
+          ? html`<div class="wh-hint">
+              ${this._t(
+                'devtools.webhook_not_published',
+                'Port 3001 is not published, so webhooks cannot be reached from outside. In Home Assistant open the add-on → Configuration → Network and enter a port for 3001.'
+              )}
+            </div>`
+          : nothing
+      }
       <div class="wh-list">
         ${
           this._webhooks.length === 0

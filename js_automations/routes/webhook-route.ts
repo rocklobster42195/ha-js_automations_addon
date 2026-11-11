@@ -6,7 +6,7 @@ export = (webhookManager: WebhookManager) => {
 
   router.get('/', (req, res) => {
     res.json({
-      port: webhookManager.getPort(),
+      ...webhookManager.getPortInfo(),
       externalUrl: webhookManager.getExternalUrl(),
       webhooks: webhookManager.listWebhooks(),
     });

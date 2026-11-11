@@ -6,10 +6,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { EventEmitter } from 'events';
 import { RequestGuard, ipAllowed, tokensMatch } from './request-guard';
+import hostPorts = require('./host-ports');
 
-// Fixed, not user-configurable: the container only publishes this port to the
-// host (see config.yaml `ports:`), so letting the internal listener move to a
-// different port would silently break external reachability.
+// The container port is fixed (config.yaml `ports:`); letting the internal listener move would break
+// reachability. The HOST port can be changed in the add-on's Network settings in Home Assistant and is what
+// callers must use: see host-ports.ts.
 const WEBHOOK_PORT = 3001;
 
 const REQUEST_TIMEOUT_MS = 10000;
@@ -369,7 +370,7 @@ class WebhookManager extends EventEmitter {
 
     // Tell any open Webhook Panel to refresh its external URL — without this it only
     // ever reflects whatever was current when the page first loaded.
-    this.emit('config_changed', { port: WEBHOOK_PORT, externalUrl: webhookSettings.external_url || '' });
+    this.emit('config_changed', { ...this.getPortInfo(), externalUrl: webhookSettings.external_url || '' });
   }
 
   private _handleRequest(req: Request, res: Response): void {
@@ -540,8 +541,14 @@ class WebhookManager extends EventEmitter {
     }));
   }
 
+  /** Port callers connect to from outside (the host side of the mapping, see host-ports.ts). */
   getPort(): number {
-    return WEBHOOK_PORT;
+    return hostPorts.get(WEBHOOK_PORT).port;
+  }
+
+  /** Host port plus whether Home Assistant publishes it at all. */
+  getPortInfo(): { port: number; published: boolean } {
+    return hostPorts.get(WEBHOOK_PORT);
   }
 
   getExternalUrl(): string {

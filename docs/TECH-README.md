@@ -1042,7 +1042,7 @@ The MCP server lets an external AI client (Claude Desktop, …) inspect and cont
 
 ### Why a separate port
 
-`WEBHOOK_PORT` (3001) is public by design; the MCP server grants script access and must be exposable independently (LAN/VPN vs. tunnel). Like the webhook port it is **fixed** (3002): the container only publishes ports declared in `config.yaml`, so a configurable port would silently break reachability. Stable and Beta both map it and share `STORAGE_DIR`, hence the token (`mcp.json`, excluded from backups via `backup-scope.ts`); the sibling-guard / `EADDRINUSE` retry mechanism is the same as for webhooks. `JSA_MCP_PORT` overrides the port for tests only.
+`WEBHOOK_PORT` (3001) is public by design; the MCP server grants script access and must be exposable independently (LAN/VPN vs. tunnel). Like the webhook port its **container** port is fixed (3002, declared in `config.yaml`); the **host** side is the user's choice in the add-on's Network settings in Home Assistant. `host-ports.ts` reads the real mapping from the Supervisor (`GET /addons/self/info` → `network`, `null` = not published) at startup, and `getPort()`/`getStatus()` of the MCP and webhook managers report that host port to the UI (the `.mcpb` URL is built from it), while the listeners keep using the container port. Stable and Beta both map it and share `STORAGE_DIR`, hence the token (`mcp.json`, excluded from backups via `backup-scope.ts`); the sibling-guard / `EADDRINUSE` retry mechanism is the same as for webhooks. `JSA_MCP_PORT` overrides the port for tests only.
 
 ### Modules (`js_automations/core/`)
 
