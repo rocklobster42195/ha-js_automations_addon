@@ -1882,11 +1882,17 @@ class WorkerManager extends EventEmitter {
       // 1. Try graceful shutdown — worker runs ha.onStop() callbacks then process.exit(0).
       //    The stop_request handler also flushes all ha.persistent() pending saves.
       worker.postMessage({ type: 'stop_request' });
+      // Track the exit on the worker itself: after a restart the map entry already points to the new worker,
+      // but the old one must still be force-killed if it ignores stop_request (else it runs on as an orphan).
+      let exited = false;
+      worker.once('exit', () => {
+        exited = true;
+      });
       // 2. Force-kill if the worker is still alive after 2s.
       //    Covers: synchronous infinite loops (event loop blocked, message never arrives)
       //    and ha.onStop() callbacks that never resolve.
       setTimeout(() => {
-        if (this.workers.get(filename) !== worker) return;
+        if (exited) return;
         // Before killing: attempt a final flush of any dirty persistent state.
         // Only effective if the event loop is responsive (not blocked). If it is
         // blocked, the message won't arrive — but in that case ha.persistent()
@@ -1902,7 +1908,7 @@ class WorkerManager extends EventEmitter {
         });
         // Short grace period for flush_persistent to complete, then hard kill.
         setTimeout(() => {
-          if (this.workers.get(filename) === worker) worker.terminate();
+          if (!exited) void worker.terminate();
         }, 200);
       }, 2000);
     }
