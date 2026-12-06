@@ -18,6 +18,11 @@ interface HAEvent {
   // state_changed (e.g. mobile_app_notification_action carries a `.data.action`
   // field instead), so this can't be narrowed to one event's specific shape.
   data: Record<string, any>;
+  time_fired?: string;
+  origin?: string;
+  context?: unknown;
+  /** Set on events made up by the add-on (state changes replayed after a reconnect), not sent by HA */
+  synthetic?: boolean;
 }
 
 interface CommandResult {
@@ -35,8 +40,10 @@ interface HistoryOptions {
 
 interface HistoryEntry {
   state: string;
-  /** Time of this record (last_updated: also set by attribute-only changes) */
+  /** When the state last changed (an attribute-only change leaves it untouched) */
   last_changed: string | undefined;
+  /** Time of this record (also set by attribute-only changes) */
+  last_updated: string | undefined;
   attributes?: Record<string, unknown>;
 }
 
@@ -77,6 +84,8 @@ interface HAMetadata {
 
 const WATCHDOG_INTERVAL_MS = 30000;
 const WATCHDOG_TIMEOUT_MS = 75000;
+// Synthetic state_changed events replayed per event-loop turn after a reconnect
+const REPLAY_BATCH_SIZE = 50;
 
 class HAConnector {
   isAddon: boolean;
@@ -208,41 +217,65 @@ class HAConnector {
   /**
    * Replaces the state cache with a fresh snapshot. On a reconnect the cache already holds states, and every
    * state_changed event that happened while the socket was down (HA restart, 502 window) is lost for good.
-   * Workers only get their state through events, so each difference is replayed as a synthetic
+   * Workers only get their state through events, so each real difference is replayed as a synthetic
    * state_changed event, otherwise scripts keep working with stale states (e.g. "still dark" after sunrise).
+   *
+   * The cache is replaced at once; the returned promise resolves when the replay is done. The replay runs in
+   * small batches so a restart with thousands of changed entities does not block the event loop.
+   * Entities that vanished from the snapshot are not replayed as removed: right after an HA restart the
+   * snapshot is often incomplete, and the missing entities come back with their own events.
    */
-  _applyFetchedStates(results: HAState[]): void {
+  async _applyFetchedStates(results: HAState[]): Promise<void> {
     const previous = this.states;
     const hadStates = Object.keys(previous).length > 0;
     const fresh: Record<string, HAState> = {};
-    results.forEach((s) => (fresh[s.entity_id] = s));
+    results.forEach((s) => {
+      if (s && s.entity_id) fresh[s.entity_id] = s;
+    });
     this.states = fresh;
     if (!hadStates) return; // first connect: nobody listens yet, nothing was missed
 
-    const replay = (entity_id: string, old_state: HAState | null, new_state: HAState | null): void => {
-      const event: HAEvent = { event_type: 'state_changed', data: { entity_id, old_state, new_state } };
-      this.eventListeners.forEach((cb) => {
-        try {
-          cb(event);
-        } catch (e) {
-          console.error(`❌ State replay listener failed for ${entity_id}:`, (e as Error).message);
-        }
-      });
-    };
-
-    let replayed = 0;
+    const changed: Array<[string, HAState | null, HAState]> = [];
     for (const [entity_id, next] of Object.entries(fresh)) {
       const old = previous[entity_id];
-      if (old && old.last_updated === next.last_updated && old.state === next.state) continue;
-      replayed++;
-      replay(entity_id, old ?? null, next);
+      if (old && !HAConnector._stateDiffers(old, next)) continue;
+      changed.push([entity_id, old ?? null, next]);
     }
-    for (const [entity_id, old] of Object.entries(previous)) {
-      if (fresh[entity_id]) continue;
-      replayed++;
-      replay(entity_id, old, null);
+    if (changed.length === 0) return;
+
+    const timeFired = new Date().toISOString();
+    let replayed = 0;
+    for (let i = 0; i < changed.length; i += REPLAY_BATCH_SIZE) {
+      for (const [entity_id, old_state, new_state] of changed.slice(i, i + REPLAY_BATCH_SIZE)) {
+        // A live event that arrived meanwhile is newer than this snapshot entry: do not overwrite it
+        if (this.states[entity_id] !== new_state) continue;
+        const event: HAEvent = {
+          event_type: 'state_changed',
+          data: { entity_id, old_state, new_state },
+          time_fired: timeFired,
+          origin: 'LOCAL',
+          context: null,
+          synthetic: true,
+        };
+        replayed++;
+        this.eventListeners.forEach((cb) => {
+          try {
+            cb(event);
+          } catch (e) {
+            console.error(`❌ State replay listener failed for ${entity_id}:`, (e as Error).message);
+          }
+        });
+      }
+      if (i + REPLAY_BATCH_SIZE < changed.length) await new Promise((r) => setImmediate(r));
     }
     if (replayed > 0) console.log(`🔄 WebSocket: Replayed ${replayed} state change(s) missed while disconnected.`);
+  }
+
+  /** True if the state or the attributes differ; a new last_updated alone (same content) is not a change. */
+  private static _stateDiffers(a: HAState, b: HAState): boolean {
+    if (a.state !== b.state) return true;
+    if (a.last_updated === b.last_updated) return false;
+    return JSON.stringify(a.attributes ?? {}) !== JSON.stringify(b.attributes ?? {});
   }
 
   async fetchInitialStates(): Promise<void> {
@@ -255,8 +288,11 @@ class HAConnector {
           const results: HAState[] = m.result || [];
           console.log(`✅ WebSocket: Received ${results.length} initial states from HA.`);
           this.ws!.removeListener('message', handler);
-          this._applyFetchedStates(results);
+          // Resolve first: the replay must never be able to hold up connect()
           res();
+          this._applyFetchedStates(results).catch((e) =>
+            console.error('❌ Applying the fetched states failed:', (e as Error).message)
+          );
         }
       };
       this.ws!.on('message', handler);
@@ -439,15 +475,20 @@ class HAConnector {
     if (!result || typeof result !== 'object') return [];
     const entries: Record<string, any>[] = (result as Record<string, any>)[entityId] || [];
     // HA answers in the compressed format: s (state), a (attributes), lu (last_updated) and lc (last_changed, only when it differs
-    // from lu), timestamps as Unix floats in seconds. The time of a record is last_updated: a row that only changed an attribute
-    // (e.g. a new climate setpoint while the state stays "heat") would otherwise carry the older last_changed of its state.
+    // from lu), timestamps as Unix floats in seconds. Both times are returned: last_changed is when the state changed, last_updated
+    // is the time of the record: a row that only changed an attribute (e.g. a new climate setpoint while the state stays "heat")
+    // carries the older last_changed of its state. HA leaves lc out when it equals lu.
     const toIso = (ts: number | null | undefined): string | undefined =>
       ts != null ? new Date(ts * 1000).toISOString() : undefined;
     return entries.map((e) => {
-      const rawTs = e.last_updated ?? e.lu ?? e.last_changed ?? e.lc;
+      const iso = (ts: number | string | null | undefined): string | undefined =>
+        typeof ts === 'number' ? toIso(ts) : (ts ?? undefined);
+      const updated = iso(e.last_updated ?? e.lu ?? e.last_changed ?? e.lc);
+      const changed = iso(e.last_changed ?? e.lc) ?? updated;
       return {
         state: e.state ?? e.s,
-        last_changed: typeof rawTs === 'number' ? toIso(rawTs) : rawTs,
+        last_changed: changed,
+        last_updated: updated,
         ...((e.attributes ?? e.a) ? { attributes: e.attributes ?? e.a } : {}),
       };
     });

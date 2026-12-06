@@ -761,6 +761,8 @@ ha.log(full[0]?.attributes?.current_temperature);
 | `minimalResponse` | `boolean` | `true`       | Only return `state` + `last_changed` |
 | `noAttributes`    | `boolean` | `false`      | Omit attributes entirely             |
 
+Every entry has `state`, `last_changed` (when the state last changed) and `last_updated` (time of the record). They differ when only an attribute changed, e.g. a new setpoint while the state stays `heat`.
+
 > **Note:** Requires the HA recorder integration. Long windows may return large datasets.
 
 ---

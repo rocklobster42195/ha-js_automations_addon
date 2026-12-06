@@ -17,7 +17,12 @@ const UNIT_MS: Record<TimeUnit, number> = { second: 1000, minute: 60000, hour: 3
 interface HistoryEntry {
   state: string;
   last_changed: string;
+  /** Time of the record; falls back to last_changed (external data has only that) */
+  last_updated?: string;
 }
+
+// Position of a row on the timeline: the record time (an attribute-only row is later than its last_changed)
+const rowTime = (e: HistoryEntry): number => new Date(e.last_updated ?? e.last_changed).getTime();
 
 interface HaHistoryGetOptions {
   start?: Date;
@@ -86,9 +91,7 @@ function parsePeriod(value: string | number): number {
 }
 
 function toNumeric(entries: HistoryEntry[]): NumericPoint[] {
-  return entries
-    .map((e) => ({ t: new Date(e.last_changed).getTime(), v: parseFloat(e.state) }))
-    .filter((e) => isFinite(e.v));
+  return entries.map((e) => ({ t: rowTime(e), v: parseFloat(e.state) })).filter((e) => isFinite(e.v));
 }
 
 function olsSlope(pts: NumericPoint[]): number {
@@ -259,9 +262,8 @@ async function timeInState(
   let total = 0;
   for (let i = 0; i < raw.length; i++) {
     if (raw[i].state !== state) continue;
-    const from = Math.max(new Date(raw[i].last_changed).getTime(), startTime.getTime());
-    const to =
-      i + 1 < raw.length ? Math.min(new Date(raw[i + 1].last_changed).getTime(), endTime.getTime()) : endTime.getTime();
+    const from = Math.max(rowTime(raw[i]), startTime.getTime());
+    const to = i + 1 < raw.length ? Math.min(rowTime(raw[i + 1]), endTime.getTime()) : endTime.getTime();
     if (to > from) total += to - from;
   }
   return total;
