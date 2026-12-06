@@ -611,7 +611,7 @@
       "privacy": "Alles, was ein KI-Client über diese Tools liest (Skripte, Logs, Entity-Zustände), geht an dessen Anbieter. Secrets werden nur nach bestem Wissen gefiltert — verlass dich bei Zugangsdaten nicht darauf.",
       "activity_hint": "Welche Tools ein KI-Client aufruft, siehst du im Dev-Tools-Tab „MCP“ (Expert-Modus).",
       "install": "Für Claude Desktop installieren",
-      "install_hint": "Lädt eine .mcpb-Datei herunter — ein Doppelklick darauf richtet Claude Desktop ein. Die Datei enthält dein Zugriffstoken, gib sie nicht weiter. Claude Desktop muss auf einem Rechner laufen, der den Endpunkt erreicht."
+      "install_hint": "Lädt eine .mcpb-Datei herunter — in Claude Desktop über Einstellungen → Desktop-App → Verwalten → Erweiterte Einstellungen → Erweiterung installieren… auswählen (je nach Version genügt ein Doppelklick). Die Datei enthält dein Zugriffstoken, gib sie nicht weiter. Claude Desktop muss auf einem Rechner laufen, der den Endpunkt erreicht."
     }
   },
   "statusbar": {

@@ -387,7 +387,7 @@ export class McpPanel extends LitElement {
         <div class="hint">
           ${this._t(
             'settings.mcp_panel.install_hint',
-            'Downloads a .mcpb file — double-click it to set up Claude Desktop. The file contains your access token, do not share it. Claude Desktop must run on a computer that can reach the endpoint.'
+            'Downloads a .mcpb file — in Claude Desktop choose Settings → Desktop app → Manage → Advanced settings → Install extension… (depending on the version, a double-click works too). The file contains your access token, do not share it. Claude Desktop must run on a computer that can reach the endpoint.'
           )}
         </div>
         <button class="snippet-btn" @click=${this._copySnippet}>

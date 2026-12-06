@@ -139,7 +139,7 @@ Rules:
 - Group related entities into one device with the `device` option. Remember: with `device` set, HA derives the entity ID from device + entity name slugs.
 - Entities a script stops registering are removed on its next run (Mark-and-Sweep). For dynamic sets, call `ha.unregister()` immediately.
 - Use `stale_ok: true` for values that stay meaningful while the script is stopped.
-- Control other devices through `ha.call()` / `ha.entity()`; read with `ha.getState()`, `ha.getStateValue()`, `ha.states`.
+- Control other devices through `ha.call()` / `ha.entity()`; read with `ha.getState()`, `ha.getStateValue()`, `ha.states`. `getStateValue()` converts: `'on'`/`'off'` become `true`/`false` and numeric strings become numbers, so compare with `=== false`, not `=== 'off'`; use `ha.getState().state` for the raw string.
 
 ### State and config
 

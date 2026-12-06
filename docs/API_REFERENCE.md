@@ -204,8 +204,8 @@ async function startMovieMode() {
   // Wait until all lights are off AND the TV is on
   await ha.waitUntil(
     () => {
-      const lightsOff = ha.getStateValue('group.living_room_lights') === 'off';
-      const tvOn = ha.getStateValue('media_player.tv') === 'playing';
+      const lightsOff = ha.getStateValue('group.living_room_lights') === false; // 'off' is converted to false
+      const tvOn = ha.getStateValue('media_player.tv') === 'playing'; // other strings stay strings
       return lightsOff && tvOn;
     },
     { timeout: 45000 }
