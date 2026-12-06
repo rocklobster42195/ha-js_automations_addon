@@ -1,3 +1,10 @@
+## [3.2.0-beta.15] - 2026-12-06
+
+- Merge pull request #46 from rocklobster42195/fix/mcp-start-compiles-ts
+- fix(mcp): compile a TypeScript script before start_script so a start right after write_script works
+
+---
+
 ## [3.2.0-beta.14] - 2026-12-06
 
 - Merge pull request #44 from rocklobster42195/fix/history-compressed-rows
