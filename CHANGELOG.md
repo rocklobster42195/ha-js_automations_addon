@@ -1,5 +1,9 @@
 <!-- NEXT -->
 
+---
+
+## [3.2.0] - 2026-12-06
+
 feat: MCP server for AI assistants, script notes, cards as files, several cards per script and cards that stay visible in edit mode
 
 ### With A Little Help From My Friends
@@ -77,7 +81,6 @@ Let an AI assistant work with your scripts. JS Automations is now an MCP server:
 - Scripts: a worker that ignores the stop request while it is being restarted is now force-killed after 2 seconds as intended; before, the old worker kept running without any entry in the script list (for example a script replaced and then deleted via MCP kept logging).
 - Editor: `.ts` scripts no longer show "Cannot find module 'crypto'" or "Cannot find name 'Buffer'" — compact typings for `process`, `Buffer`, `require` and the `crypto`, `path`, `os`, `util` and `events` modules are included (a real `@types/node` installed with `@npm` replaces them). A script that declared `process` itself (`declare const process`) can drop that line
 - After Home Assistant was restarted or unreachable for a moment, scripts kept working with outdated states: a change that happened while the connection was down (for example it got bright) never reached them, so rules such as "light off when it is no longer dark" stayed stuck until the script was restarted. Missed changes are now replayed to the scripts after reconnecting
-
 
 ---
 
