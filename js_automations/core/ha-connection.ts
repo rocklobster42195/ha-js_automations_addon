@@ -205,6 +205,46 @@ class HAConnector {
     }
   }
 
+  /**
+   * Replaces the state cache with a fresh snapshot. On a reconnect the cache already holds states, and every
+   * state_changed event that happened while the socket was down (HA restart, 502 window) is lost for good.
+   * Workers only get their state through events, so each difference is replayed as a synthetic
+   * state_changed event, otherwise scripts keep working with stale states (e.g. "still dark" after sunrise).
+   */
+  _applyFetchedStates(results: HAState[]): void {
+    const previous = this.states;
+    const hadStates = Object.keys(previous).length > 0;
+    const fresh: Record<string, HAState> = {};
+    results.forEach((s) => (fresh[s.entity_id] = s));
+    this.states = fresh;
+    if (!hadStates) return; // first connect: nobody listens yet, nothing was missed
+
+    const replay = (entity_id: string, old_state: HAState | null, new_state: HAState | null): void => {
+      const event: HAEvent = { event_type: 'state_changed', data: { entity_id, old_state, new_state } };
+      this.eventListeners.forEach((cb) => {
+        try {
+          cb(event);
+        } catch (e) {
+          console.error(`❌ State replay listener failed for ${entity_id}:`, (e as Error).message);
+        }
+      });
+    };
+
+    let replayed = 0;
+    for (const [entity_id, next] of Object.entries(fresh)) {
+      const old = previous[entity_id];
+      if (old && old.last_updated === next.last_updated && old.state === next.state) continue;
+      replayed++;
+      replay(entity_id, old ?? null, next);
+    }
+    for (const [entity_id, old] of Object.entries(previous)) {
+      if (fresh[entity_id]) continue;
+      replayed++;
+      replay(entity_id, old, null);
+    }
+    if (replayed > 0) console.log(`🔄 WebSocket: Replayed ${replayed} state change(s) missed while disconnected.`);
+  }
+
   async fetchInitialStates(): Promise<void> {
     const id = this.msgId++;
     this.send({ id, type: 'get_states' });
@@ -214,8 +254,8 @@ class HAConnector {
         if (m.id === id) {
           const results: HAState[] = m.result || [];
           console.log(`✅ WebSocket: Received ${results.length} initial states from HA.`);
-          results.forEach((s) => (this.states[s.entity_id] = s));
           this.ws!.removeListener('message', handler);
+          this._applyFetchedStates(results);
           res();
         }
       };
