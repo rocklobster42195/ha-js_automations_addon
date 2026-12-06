@@ -761,6 +761,8 @@ ha.log(full[0]?.attributes?.current_temperature);
 | `minimalResponse` | `boolean` | `true`       | Only return `state` + `last_changed` |
 | `noAttributes`    | `boolean` | `false`      | Omit attributes entirely             |
 
+Every entry has `state`, `last_changed` (when the state last changed) and `last_updated` (time of the record). They differ when only an attribute changed, e.g. a new setpoint while the state stays `heat`.
+
 > **Note:** Requires the HA recorder integration. Long windows may return large datasets.
 
 ---
@@ -1154,7 +1156,7 @@ ha.action('set-team', async ({ teamId }) => {
 });
 ```
 
-> **Note:** `ha.action` handlers only exist while the script is running. If the script is stopped, calls to `__jsa__.callAction()` will time out after 10 seconds.
+> **Note:** `ha.action` handlers only exist while the script is running. If the script is stopped, calls to `__jsa__.callAction()` will time out after 20 seconds.
 
 > **Users without admin rights:** Home Assistant lets only admins use the event bus that `__jsa__.callAction()` normally uses. On dashboards of other users (for example a wall tablet signed in as a normal user) the card switches by itself to the hidden `text.jsa_card_action` entity and reads the answer from `sensor.jsa_card_action_result`. Nothing changes in your script or card. This needs MQTT and the setting **Settings → MQTT → Card actions for non-admin users** (on by default; switch it off if only admins should trigger card actions). Answers larger than about 12 KB come back as an error, and a call gives up after 15 seconds.
 
@@ -1163,6 +1165,8 @@ ha.action('set-team', async ({ teamId }) => {
 ## Frontend / Card Assets (`ha.frontend`)
 
 ### `ha.frontend.installCard(options?)`
+
+> Scripts are CommonJS: `await` only works inside an `async` function, not at the top level of the file (TS1309). Wrap the call: `(async () => { await ha.frontend.installCard(); })();`
 
 Installs the script's main card (the file `cards/<script>-card.js`; old scripts may still carry it as an embedded `__JSA_CARD__` block) to `config/www/jsa-cards/` and registers it as a Lovelace resource. Skips the write if the card source hash is unchanged. In `@card dev` mode, the file write and Lovelace registration are skipped — the preview panel receives the live card source instead.
 

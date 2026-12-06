@@ -434,6 +434,23 @@ test('write tools check, write, commit and delete safely', async (t) => {
     workers.clear();
   });
 
+  await t.test('a script that is not running is told that writing does not start it', async () => {
+    workers.clear();
+    const r = await call('write_script', { filename: 'idle.ts', content: `/** @name Idle */\nha.log('x');\n` });
+    assert.match(r.text, /"idle.ts" is not running: writing a script does not start it/);
+    await call('delete_script', { filename: 'idle.ts' });
+  });
+
+  await t.test('a top-level await gets a hint to wrap it in an async function', async () => {
+    const r = await call('write_script', {
+      filename: 'awaiting.ts',
+      content: `/** @name Awaiting */\nawait ha.frontend.installCard();\n`,
+    });
+    assert.match(r.text, /TS1309/);
+    assert.match(r.text, /scripts are CommonJS, so top-level await does not work/);
+    await call('delete_script', { filename: 'awaiting.ts' });
+  });
+
   await t.test('notes are saved, kept out of Git on their own and committed with the script', async () => {
     const before = subjects();
     const saved = await call('save_script_notes', { filename: 'typed.ts', content: '# Typed\n- quirk A' });
