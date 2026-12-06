@@ -61,10 +61,8 @@ Let an AI assistant work with your scripts. JS Automations is now an MCP server:
 **Fixes**
 
 - The note that Home Assistant may ignore a custom icon because of an entity's `device_class` is an info line now, not a warning: it appeared for every such entity on every start of a healthy script
-- The main log no longer fills up with MCP connections and Git or backup progress lines: connections are noted in the MCP tab (at most every 10 minutes per client), and the progress lines follow the log level filter
 - Errors thrown inside an installed card are reported to the script's log again (the card's error handler never recognised its own script, so nothing was forwarded)
 - `@card dev` is honoured again by `ha.frontend.installCard()`: the card is no longer written to `www` and registered as a Lovelace resource while the script is still in preview mode
-- The card preview reloads after the card was changed from outside the editor
 - Duplicating a script keeps its `@card` and `@permission` tags; before, the copy lost them and its card was cleaned up as orphaned
 - **New script → From repo** can restore a script whose deletion was already committed; a failed restore shows the plain error message instead of escaped JSON
 - Editor: error and type tooltips show on hover again (they never appeared), and the editor icons (search, quick fixes) no longer show as hex codes
@@ -78,13 +76,7 @@ Let an AI assistant work with your scripts. JS Automations is now an MCP server:
 - Scripts: `ha.history.get()` with `minimalResponse: false` returns the attributes of each entry again (they were always missing), and every entry carries `last_updated`, the time it was recorded, next to `last_changed`, the time of the last state change: an entry where only an attribute changed (for example a new thermostat setpoint while the state stays `heat`) keeps the older `last_changed`. The `ha.history` helpers place entries on the timeline by `last_updated`
 - Scripts: a worker that ignores the stop request while it is being restarted is now force-killed after 2 seconds as intended; before, the old worker kept running without any entry in the script list (for example a script replaced and then deleted via MCP kept logging).
 - Editor: `.ts` scripts no longer show "Cannot find module 'crypto'" or "Cannot find name 'Buffer'" — compact typings for `process`, `Buffer`, `require` and the `crypto`, `path`, `os`, `util` and `events` modules are included (a real `@types/node` installed with `@npm` replaces them). A script that declared `process` itself (`declare const process`) can drop that line
-- MCP: obvious placeholders such as `YOUR_TOKEN_HERE` or `<your token>` no longer trigger the "looks like credentials" warning
-- MCP: `get_entity` masks credential-like attributes (for example a camera's `access_token`) like every other read tool
-- MCP: `write_script` and `write_card` refuse text that carries more masked `'***'` values than the file has, so an assistant cannot write masked credentials back over the real ones
-- MCP: a bare name such as `helpers.ts` no longer overwrites a library with `write_script`; use `libraries/helpers.ts`. At the access level **Read + control + propose**, `delete_script` is refused instead of deleting at once
-- Cards: deleting a script no longer removes the cards of another script whose name starts with the same prefix and a hyphen (`garage.ts` and `garage-door.ts`); the `<` escape in the card preview metadata works now; the editor's card selector no longer saves the main card when a script has only further cards
 - After Home Assistant was restarted or unreachable for a moment, scripts kept working with outdated states: a change that happened while the connection was down (for example it got bright) never reached them, so rules such as "light off when it is no longer dark" stayed stuck until the script was restarted. Missed changes are now replayed to the scripts after reconnecting
-- MCP: the answer of `write_script` / `edit_script` now says when the script is not running (writing does not start it), and points out that a top-level `await` is not possible (scripts are CommonJS) with a way to wrap it; the authoring guide and the card examples explain it too
 
 
 ---
