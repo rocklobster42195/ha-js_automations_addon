@@ -429,7 +429,7 @@
       "enabled": "MCP-Server aktivieren",
       "enabled_desc": "Erlaubt KI-Clients (z.B. Claude Desktop), Skripte zu lesen und zu steuern. Der Server lauscht auf Port 3002 (fix, siehe Netzwerk-Konfiguration des Add-ons). Zugriffstoken und Einrichtung findest du direkt darunter.",
       "external_url": "Externe URL",
-      "external_url_desc": "Basis-URL, die im MCP-Tab angezeigt wird (z.B. https://mcp.example.com). Nur hinter einem Reverse Proxy oder Tunnel nötig.",
+      "external_url_desc": "Basis-URL, die im MCP-Tab angezeigt wird (z.B. https://mcp.example.com). Nötig hinter einem Reverse Proxy oder Tunnel oder wenn die Adresse, unter der du Home Assistant öffnest, vom Rechner mit Claude Desktop nicht erreichbar ist (dann http://<IP>:3002).",
       "trust_proxy": "Reverse Proxy vertrauen",
       "trust_proxy_desc": "Liest die echte Aufrufer-IP aus X-Forwarded-For. Nur aktivieren, wenn tatsächlich ein vertrauenswürdiger Reverse Proxy vor dem MCP-Port steht — sonst können Aufrufer ihre IP fälschen.",
       "allowlist": "IP-Allowlist",
@@ -601,6 +601,7 @@
       "proposals_hint": "Der Assistent schlägt Änderungen nur vor (Zugriffsstufe „Vorschlagen“). Es wird nichts geschrieben, bevor du einen Vorschlag anwendest; Vorschläge liegen im Arbeitsspeicher und verschwinden nach einem Neustart des Add-ons oder nach 24 Stunden.",
       "not_running": "läuft noch nicht (startet gerade, oder Port {{port}} ist noch vom anderen Add-on belegt)",
       "endpoint": "Endpunkt",
+      "endpoint_hint": "Der Host stammt aus der Adressleiste, mit der du diese Seite geöffnet hast. Meldet Claude Desktop „Verbindung zum Erweiterungs-Server nicht möglich“, ist dieser Name von deinem Rechner nicht erreichbar: Öffne Home Assistant per IP-Adresse oder trage unten die externe URL http://<IP>:3002 ein. Port 3002 gehört nicht ins Internet; unterwegs ein VPN nutzen.",
       "token": "Zugriffstoken",
       "copy": "Kopieren",
       "reveal": "Anzeigen / verbergen",
@@ -611,7 +612,7 @@
       "privacy": "Alles, was ein KI-Client über diese Tools liest (Skripte, Logs, Entity-Zustände), geht an dessen Anbieter. Secrets werden nur nach bestem Wissen gefiltert — verlass dich bei Zugangsdaten nicht darauf.",
       "activity_hint": "Welche Tools ein KI-Client aufruft, siehst du im Dev-Tools-Tab „MCP“ (Expert-Modus).",
       "install": "Für Claude Desktop installieren",
-      "install_hint": "Lädt eine .mcpb-Datei herunter — ein Doppelklick darauf richtet Claude Desktop ein. Die Datei enthält dein Zugriffstoken, gib sie nicht weiter. Claude Desktop muss auf einem Rechner laufen, der den Endpunkt erreicht."
+      "install_hint": "Lädt eine .mcpb-Datei herunter — in Claude Desktop über Einstellungen → Desktop-App → Verwalten → Erweiterte Einstellungen → Erweiterung installieren… auswählen (je nach Version genügt ein Doppelklick). Die Datei enthält dein Zugriffstoken, gib sie nicht weiter. Claude Desktop muss auf einem Rechner laufen, der den Endpunkt erreicht."
     }
   },
   "statusbar": {

@@ -365,6 +365,9 @@ export class McpPanel extends LitElement {
           <span class="value wrap">${this._endpoint}</span>
           ${this._copyBtn('url', this._t('settings.mcp_panel.copy', 'Copy'), () => void this._copy('url', this._endpoint))}
         </div>
+        <div class="hint">
+          ${this._t('settings.mcp_panel.endpoint_hint', 'The host comes from the address bar you opened this page with. If Claude Desktop cannot connect (“cannot reach the extension server”), that name is not reachable from your computer: open Home Assistant by its IP address or set the External URL below to http://<IP>:3002. Do not expose port 3002 to the internet; use a VPN when away from home.')}
+        </div>
         <div class="row">
           <span class="label">${this._t('settings.mcp_panel.token', 'Access token')}</span>
           <span class="value">${this._token ?? TOKEN_PLACEHOLDER}</span>
@@ -387,7 +390,7 @@ export class McpPanel extends LitElement {
         <div class="hint">
           ${this._t(
             'settings.mcp_panel.install_hint',
-            'Downloads a .mcpb file — double-click it to set up Claude Desktop. The file contains your access token, do not share it. Claude Desktop must run on a computer that can reach the endpoint.'
+            'Downloads a .mcpb file — in Claude Desktop choose Settings → Desktop app → Manage → Advanced settings → Install extension… (depending on the version, a double-click works too). The file contains your access token, do not share it. Claude Desktop must run on a computer that can reach the endpoint.'
           )}
         </div>
         <button class="snippet-btn" @click=${this._copySnippet}>

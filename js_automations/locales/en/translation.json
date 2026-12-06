@@ -428,7 +428,7 @@
       "enabled": "Enable MCP server",
       "enabled_desc": "Lets AI clients (e.g. Claude Desktop) read and control scripts. The server listens on port 3002 (fixed, see add-on network configuration). Find the access token and setup help right below.",
       "external_url": "External URL",
-      "external_url_desc": "Base URL shown in the MCP tab (e.g. https://mcp.example.com). Only needed behind a reverse proxy or tunnel.",
+      "external_url_desc": "Base URL shown in the MCP tab (e.g. https://mcp.example.com). Needed behind a reverse proxy or tunnel, or when the address you use for Home Assistant is not reachable from the computer running Claude Desktop (use http://<IP>:3002).",
       "trust_proxy": "Trust Reverse Proxy",
       "trust_proxy_desc": "Reads the real caller IP from X-Forwarded-For. Only enable this when a trusted reverse proxy actually sits in front of the MCP port — otherwise callers can spoof their IP.",
       "allowlist": "IP allowlist",
@@ -600,6 +600,7 @@
       "proposals_hint": "The assistant only proposes changes (access level \"Propose\"). Nothing is written until you apply a proposal; proposals are kept in memory and disappear after an add-on restart or 24 hours.",
       "not_running": "not running yet (starting, or port {{port}} is still in use by the other add-on)",
       "endpoint": "Endpoint",
+      "endpoint_hint": "The host comes from the address bar you opened this page with. If Claude Desktop cannot connect (“cannot reach the extension server”), that name is not reachable from your computer: open Home Assistant by its IP address or set the External URL below to http://<IP>:3002. Do not expose port 3002 to the internet; use a VPN when away from home.",
       "token": "Access token",
       "copy": "Copy",
       "reveal": "Show / hide",
@@ -610,7 +611,7 @@
       "privacy": "Everything an AI client reads through these tools (scripts, logs, entity states) is sent to its provider. Secrets are filtered on a best-effort basis — do not rely on it for credentials.",
       "activity_hint": "The tool calls AI clients make are listed in the dev-tools tab \"MCP\" (expert mode).",
       "install": "Install for Claude Desktop",
-      "install_hint": "Downloads a .mcpb file — double-click it to set up Claude Desktop. The file contains your access token, do not share it. Claude Desktop must run on a computer that can reach the endpoint."
+      "install_hint": "Downloads a .mcpb file — in Claude Desktop choose Settings → Desktop app → Manage → Advanced settings → Install extension… (depending on the version, a double-click works too). The file contains your access token, do not share it. Claude Desktop must run on a computer that can reach the endpoint."
     }
   },
   "banner_close_tooltip": "Close",
