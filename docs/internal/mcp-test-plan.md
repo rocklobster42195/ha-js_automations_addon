@@ -170,9 +170,15 @@ Durchgeführt von Claude per MCP-Client (HTTP, Port 3002) und Zugriff auf die Co
 
 **Befunde:**
 
-1. **TS direkt nach dem Schreiben nicht startbar:** `start_script` unmittelbar nach `write_script` für ein neues `.ts` meldet "could not be started (not compiled yet …)", Log: "Compiled version … not found in dist". Der zweite Start nach rund zehn Sekunden klappt. Ein Assistent, der schreibt und sofort startet (so im Prompt-Ablauf vorgesehen), läuft damit gegen einen Fehler. → `start_script` sollte auf die Kompilierung warten oder `write_script` erst nach der Kompilierung antworten (offen, Aufgabe).
+1. **TS direkt nach dem Schreiben nicht startbar:** `start_script` unmittelbar nach `write_script` für ein neues `.ts` meldet "could not be started (not compiled yet …)", Log: "Compiled version … not found in dist". Der zweite Start nach rund zehn Sekunden klappt. Ein Assistent, der schreibt und sofort startet (so im Prompt-Ablauf vorgesehen), läuft damit gegen einen Fehler. → **Behoben in 3.2.0-beta.15** (PR #46): `start_script`/`restart_script` kompilieren ein `.ts` vorher selbst, wenn `dist` fehlt oder älter als die Quelle ist; live bestätigt (siehe Nachtrag unten).
 2. **Typcheck dauert 1,1–1,6 s** auf PROD (Erwartung im Plan: < 1 s) — beobachten.
 3. **`stop_script` antwortet sofort "stopped"**, `list_scripts` zeigt das Skript noch rund 3 s als "running" (Worker wird nach dem Aufräumen beendet; ohne `ha.onStop` und mit offenen Timern Log-Warnung "did not stop gracefully — force-killing"). Kein Fehler, aber für einen Assistenten, der direkt danach den Status liest, überraschend.
 4. Das Arbeitsverzeichnis des Skript-Repos von PROD enthält viele nicht committete Änderungen des Nutzers (geänderte und gelöschte Skripte). Die Snapshots der MCP-Schreibvorgänge schützen sie; hier nur zur Kenntnis.
 
 **Offen (braucht den Nutzer oder eine Dev-Instanz):** Claude-Desktop-Punkte (Installation, Prompts im Menü, Token-Rotation, Maintainer-Verhalten), Port in der Add-on-Konfiguration, Ingress-HTTPS/Zwischenablage, 429-Sperre und IP-Allowlist, Oberfläche (Settings-Panel, Tab MCP, Expert-Mode-Tabs, Editor mit Monaco), Backup ohne `mcp.json` (am 29.10. geprüft), Verhalten bei HA-Trennung, `@npm`-Installation beim ersten Start, TS-Syntaxfehler im System-Log, Typcheck mit falschem Entity-Namen, RAM/CPU im Leerlauf, Webhook-Regression.
+
+### 2026-12-06 — Nachtrag: Beta 3.2.0-beta.15 auf PROD (Stand `858cc1c`)
+
+- ✅ **Befund 1 behoben und live bestätigt:** dreimal ein neues `.ts` per `write_script` geschrieben und im selben Moment `start_script` aufgerufen → jedes Mal "is running", Status nach 2,5 s "running" (mit beta.14 schlug das fehl). Außerdem `edit_script` auf einem laufenden `.ts` und sofort `restart_script` → die neue Version läuft (Log zeigt den geänderten Text). Alle Test-Skripte danach gelöscht, nichts übrig.
+- Nach dem Update (Supervisor, beta.14 → beta.15) laufen 23 von 28 Skripten wie zuvor, `initialize` meldet 3.2.0-beta.15.
+- ⏳ **Noch nicht beobachtet:** der Replay verpasster Zustandsänderungen nach einem HA-Neustart (seit beta.14 auf PROD, im Log erscheint "Replayed N state change(s) missed while disconnected"). Braucht einen HA-Neustart, bei dem sich zwischendurch etwas ändert.
