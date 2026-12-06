@@ -177,7 +177,7 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
   const runningNote = (filename: string): string =>
     workerManager.workers.has(filename)
       ? `\n"${filename}" is running with the previous version — call restart_script to apply the change.`
-      : `\n"${filename}" is not running: writing a script does not start it. Start it with start_script (if available) or ask the user to.`;
+      : `\n"${filename}" is not running: writing a script does not start it. Start it with start_script or ask the user to.`;
 
   /** Shared by write_script and edit_script: checks, snapshot, atomic write, commit, warnings. */
   const writeScriptCore = async (args: Record<string, unknown>, direct = false): Promise<McpToolResult> => {
@@ -286,7 +286,7 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
     if (previous !== null && previous === content) lines.push('The content is identical to the previous version.');
     if (check.typeIssues.length) {
       lines.push(
-        `Type warnings (${check.typeIssues.length}) — the file was written anyway. Fix every warning that points to a real mistake with another write_script call before you report the script as done, and tell the user about any you leave on purpose:\n${formatIssues(check.typeIssues)}\n` +
+        `Type warnings (${check.typeIssues.length}) — the file was written anyway. Fix every warning that points to a real mistake with another write_script or edit_script call before you report the script as done, and tell the user about any you leave on purpose:\n${formatIssues(check.typeIssues)}\n` +
           'If a warning is about the payload of ha.call(), the typed payload of every service is in get_api_reference topic "services" (search "domain.service", e.g. "media_player.play_media").'
       );
     } else if (name.endsWith('.ts')) {
@@ -308,7 +308,7 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
     }
     lines.push(notes.join('; '));
     lines.push(
-      'If this change involved decisions, device quirks or open points that the source does not show, record them with save_script_notes (if available).'
+      'If this change involved decisions, device quirks or open points that the source does not show, record them with save_script_notes.'
     );
     const text_ = lines.join('\n') + runningNote(name);
     return text(text_ + (isLibrary ? '\nScripts that @include this library need a restart to pick it up.' : ''));
@@ -413,7 +413,7 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
     else if (meta.card === 'dev')
       lines.push('The header says "@card dev": the card is preview-only until you switch it to plain "@card".');
     lines.push(notes.join('; '));
-    lines.push(CARD_RELOAD_HINT);
+    if (meta.card !== 'dev') lines.push(CARD_RELOAD_HINT);
     return text(lines.join('\n') + runningNote(name));
   };
 
