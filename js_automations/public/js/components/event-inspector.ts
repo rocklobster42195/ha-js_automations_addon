@@ -303,12 +303,19 @@ export class EventInspector extends LitElement {
   private _visibilityObserver?: MutationObserver;
 
   private _t(key: string, fallback?: string, options?: Record<string, unknown>): string {
-    return window.i18next?.t(key, { defaultValue: fallback, ...options }) ?? fallback ?? key;
+    // Before init() has loaded the resources i18next.t() returns '' — fall back to the English text instead.
+    if (!window.i18next?.isInitialized) return fallback ?? key;
+    return window.i18next.t(key, { defaultValue: fallback, ...options }) ?? fallback ?? key;
   }
+
+  // This tab is created at page load, usually before the translations arrive: draw it again once they did.
+  private _onI18nReady = (): void => this.requestUpdate();
 
   connectedCallback() {
     super.connectedCallback();
     window.onHaEventStream = this._onHaEventStream;
+    window.i18next?.on?.('initialized', this._onI18nReady);
+    window.i18next?.on?.('languageChanged', this._onI18nReady);
 
     // MutationObserver only fires on subsequent class changes, not the current
     // state — seed it here so an already-visible tab at mount time still subscribes.
@@ -327,6 +334,8 @@ export class EventInspector extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     if (window.onHaEventStream === this._onHaEventStream) delete window.onHaEventStream;
+    window.i18next?.off?.('initialized', this._onI18nReady);
+    window.i18next?.off?.('languageChanged', this._onI18nReady);
     this._visibilityObserver?.disconnect();
     document.removeEventListener('click', this._onDocumentClick, true);
   }
