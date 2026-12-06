@@ -1,3 +1,12 @@
+## [3.2.0-beta.17] - 2026-12-06
+
+- Merge pull request #50 from rocklobster42195/fix/event-inspector-i18n-init
+- fix(events-tab): redraw once translations are loaded so Fire button and placeholders are not empty
+- Merge pull request #45 from rocklobster42195/dependabot/npm_and_yarn/minor-and-patch-4e60030a64
+- build(deps): bump the minor-and-patch group across 1 directory with 7 updates
+
+---
+
 ## [3.2.0-beta.16] - 2026-12-06
 
 - Merge pull request #49 from rocklobster42195/fix/worker-force-kill-after-restart
