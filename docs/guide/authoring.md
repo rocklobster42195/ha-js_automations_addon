@@ -63,6 +63,18 @@ ha.on(CONFIG.doorEntity, (e) => {
 ha.log('Garage Watch started.');
 ```
 
+### No top-level `await`
+
+Scripts run as CommonJS, so `await` is only allowed inside an `async` function. A bare `await ha.frontend.installCard();` at the end of the file is an error (TS1309). Wrap it:
+
+```javascript
+(async () => {
+  await ha.frontend.installCard();
+})();
+```
+
+The same applies to every other `await` in the documentation examples (`ha.ask`, `ha.frontend.cacheAsset`, `ha.history` ...): in a script they belong inside an async function or an `ha.on` / `ha.schedule` callback marked `async`.
+
 ### Where configuration lives
 
 | Put it in                               | What                                                                                                                                                                                                                                     | Why                                                                                                                                                                                             |

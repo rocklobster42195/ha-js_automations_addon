@@ -83,6 +83,7 @@ Let an AI assistant work with your scripts. JS Automations is now an MCP server:
 - MCP: a bare name such as `helpers.ts` no longer overwrites a library with `write_script`; use `libraries/helpers.ts`. At the access level **Read + control + propose**, `delete_script` is refused instead of deleting at once
 - Cards: deleting a script no longer removes the cards of another script whose name starts with the same prefix and a hyphen (`garage.ts` and `garage-door.ts`); the `<` escape in the card preview metadata works now; the editor's card selector no longer saves the main card when a script has only further cards
 - After Home Assistant was restarted or unreachable for a moment, scripts kept working with outdated states: a change that happened while the connection was down (for example it got bright) never reached them, so rules such as "light off when it is no longer dark" stayed stuck until the script was restarted. Missed changes are now replayed to the scripts after reconnecting
+- MCP: the answer of `write_script` / `edit_script` now says when the script is not running (writing does not start it), and points out that a top-level `await` is not possible (scripts are CommonJS) with a way to wrap it; the authoring guide and the card examples explain it too
 
 
 ---

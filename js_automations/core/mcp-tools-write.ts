@@ -177,7 +177,7 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
   const runningNote = (filename: string): string =>
     workerManager.workers.has(filename)
       ? `\n"${filename}" is running with the previous version — call restart_script to apply the change.`
-      : '';
+      : `\n"${filename}" is not running: writing a script does not start it. Start it with start_script (if available) or ask the user to.`;
 
   /** Shared by write_script and edit_script: checks, snapshot, atomic write, commit, warnings. */
   const writeScriptCore = async (args: Record<string, unknown>, direct = false): Promise<McpToolResult> => {
@@ -291,6 +291,12 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
       );
     } else if (name.endsWith('.ts')) {
       lines.push('Type check: no problems found.');
+    }
+    // Scripts run as CommonJS: a top-level await is TS1309 (TS1378 with an older target)
+    if (check.typeIssues.some((i) => i.code === 'TS1309' || i.code === 'TS1378')) {
+      lines.push(
+        'Hint: scripts are CommonJS, so top-level await does not work. Wrap the awaiting code in an async function and call it, e.g. (async () => { await ha.frontend.installCard(); })().'
+      );
     }
     const credentialHits = maskSecrets(content.replace(CARD_BLOCK, '')).masked;
     if (credentialHits) {

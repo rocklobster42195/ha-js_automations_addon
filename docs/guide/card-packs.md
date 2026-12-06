@@ -122,9 +122,12 @@ Either way, Home Assistant itself calls your card's standard `setConfig(config)`
 `ha.frontend.installCard({ config: {...} })` doesn't change how the card behaves once it's on a dashboard — a dashboard's own config, entered through `setConfig()`, always wins there. What it _does_ do is pre-fill the "Add Card" picker's config editor the first time someone adds your card, via an injected `getStubConfig()` (only if the card doesn't already define its own):
 
 ```javascript
-await ha.frontend.installCard({
-  config: { entity_id: 'sensor.bundesliga_score', title: 'BMG' },
-});
+// Scripts are CommonJS: a top-level await is an error, so wrap it in an async function
+(async () => {
+  await ha.frontend.installCard({
+    config: { entity_id: 'sensor.bundesliga_score', title: 'BMG' },
+  });
+})();
 ```
 
 Pick sensible defaults here (an entity_id the card actually reads, a reasonable title) so a first-time user doesn't land on a blank/broken card before configuring anything.
