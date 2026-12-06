@@ -21,6 +21,11 @@ export interface McpControlToolDeps extends ScriptDirs {
   notifyStatusUpdate: () => void;
   /** Proposals of the access level "propose": a script that is only proposed gets a clear error instead of "not found". */
   proposals?: OpenProposalLookup;
+  /**
+   * Compiles a TypeScript file if its compiled copy is missing or older than the source. The file watcher only compiles
+   * 500 ms after a change, so a start right after write_script would otherwise find nothing in dist.
+   */
+  ensureCompiled?: (fullPath: string) => Promise<void>;
   /** How long to wait after a start before reporting the status, so an instant crash is visible. */
   settleMs?: number;
 }
@@ -74,6 +79,7 @@ export function registerControlTools(protocol: McpProtocol, deps: McpControlTool
   const startAndReport = async (fullPath: string, name: string): Promise<McpToolResult> => {
     const meta = ScriptHeaderParser.parse(fullPath) as { dependencies?: string[]; card?: boolean | string | null };
     if (meta.dependencies?.length) await depManager.install(meta.dependencies);
+    if (fullPath.endsWith('.ts')) await deps.ensureCompiled?.(fullPath);
     const started = workerManager.startScript(fullPath);
     if (started) stateManager.saveScriptStarted(name);
     if (settleMs) await sleep(settleMs);
