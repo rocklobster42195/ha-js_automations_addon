@@ -1,3 +1,14 @@
+## [3.2.0-beta.16] - 2026-12-06
+
+- Merge pull request #49 from rocklobster42195/fix/worker-force-kill-after-restart
+- fix(workers): force-kill an old worker that ignores stop_request after a restart
+- Merge pull request #48 from rocklobster42195/docs/getstatevalue-and-mcp-install-hints
+- fix(mcp): tool hints no longer say '(if available)', skip reload hint for `@card` dev, mention edit_script
+- feat(mcp-panel): hint about unreachable endpoint host in settings
+- docs: fix getStateValue example, correct MCP extension install path, add connection troubleshooting
+
+---
+
 ## [3.2.0-beta.15] - 2026-12-06
 
 - Merge pull request #46 from rocklobster42195/fix/mcp-start-compiles-ts
