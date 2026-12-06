@@ -75,7 +75,7 @@ Konzept: [`ai_concept.md`](./ai_concept.md) · Nutzer-Doku: [`../guide/mcp.md`](
 
 - [ ] In Claude Desktop erscheinen **New JSA script** und **Plan a JSA script (interview)**.
 - [ ] Die Dokumentation ist als Resource auswählbar.
-- [ ] Beim Verbinden liest der Assistent von selbst den Authoring-Guide (Server-Anweisungen greifen).
+- [x] Beim Verbinden liest der Assistent von selbst den Authoring-Guide (Server-Anweisungen greifen).
 
 ### 6a. ioBroker-Umwandlung
 
@@ -97,7 +97,7 @@ Konzept: [`ai_concept.md`](./ai_concept.md) · Nutzer-Doku: [`../guide/mcp.md`](
 ## 8. Maintainer-Modus
 
 - [ ] Schalter erscheint nur mit Expert Mode; aus → `jsa_feedback` ist nicht sichtbar.
-- [ ] An: beim Arbeiten mit Claude entstehen Notizen **ohne dass Claude sie kommentiert**.
+- [x] An: beim Arbeiten mit Claude entstehen Notizen **ohne dass Claude sie kommentiert**.
 - [ ] Gleiche Beobachtung dreimal → Claude erwähnt sie **einmal**, danach nicht mehr.
 - [ ] Harten Fehler provozieren (z. B. ein Tool, das trotz korrekter Nutzung abstürzt) → Claude meldet ihn **sofort** in der nächsten Antwort.
 - [ ] Notizen im Tab: aufklappen, kopieren (englischer, Issue-tauglicher Text), löschen.
@@ -182,3 +182,18 @@ Durchgeführt von Claude per MCP-Client (HTTP, Port 3002) und Zugriff auf die Co
 - ✅ **Befund 1 behoben und live bestätigt:** dreimal ein neues `.ts` per `write_script` geschrieben und im selben Moment `start_script` aufgerufen → jedes Mal "is running", Status nach 2,5 s "running" (mit beta.14 schlug das fehl). Außerdem `edit_script` auf einem laufenden `.ts` und sofort `restart_script` → die neue Version läuft (Log zeigt den geänderten Text). Alle Test-Skripte danach gelöscht, nichts übrig.
 - Nach dem Update (Supervisor, beta.14 → beta.15) laufen 23 von 28 Skripten wie zuvor, `initialize` meldet 3.2.0-beta.15.
 - ⏳ **Noch nicht beobachtet:** der Replay verpasster Zustandsänderungen nach einem HA-Neustart (seit beta.14 auf PROD, im Log erscheint "Replayed N state change(s) missed while disconnected"). Braucht einen HA-Neustart, bei dem sich zwischendurch etwas ändert.
+
+### 2026-12-06 — Claude Desktop, Beta 3.2.0-beta.15 auf PROD (Testprompt in neuem Chat, Skript `zz_claude_demo.ts`)
+
+Abgleich der Tabelle von Claude Desktop mit dem Server (Git-Commits, Log, Feedback-Speicher): alle sieben `mcp:`-Commits (create, write_card, Intervall 30→60 s, Top-Level-await, Korrektur, Snapshot, delete) passen zu den berichteten Aufrufen; nach dem Löschen bleibt nichts übrig (Skript, Karte, Notizen). Claude Desktop hat **vor** dem ersten `write_script` von selbst `get_api_reference` (authoring, cards) gelesen — die Server-Anweisungen greifen.
+
+- ✅ Erweiterung installiert, Tools sichtbar (als nachladbare Werkzeuge), Lesen/Schreiben/Ändern/Starten/Notizen/Löschen funktionieren; Top-Level-`await` meldet TS1309, Claude behebt es und der Typcheck ist danach sauber.
+- ✅ **Maintainer-Modus:** Claude hat über `jsa_feedback` genau eine Notiz abgelegt (Art docs, zu `ha.getStateValue`) und sie bis zur Selbstauskunft nicht erwähnt ("still", Zähler 1 liegt unter der Schwelle; `told: no`).
+- ⚠️ **Prompts und Ressourcen sind in dieser Claude-Desktop-Version weiterhin nicht sichtbar** (wie am 29.10.); die Doku-Kopiertexte in `docs/guide/mcp.md` bleiben nötig.
+- ⏳ Nicht geprüft: Eintrag der Aufrufe im Dev-Tools-Tab **MCP** (nicht berichtet), der 60-s-Takt über mehrere Ticks (Skript lief nur rund 20 s), Karte als eigener Schritt (Karte wurde mit dem Skript angelegt und gelöscht).
+
+**Befunde:**
+
+1. **Doku-Fehler `ha.getStateValue`:** die Funktion wandelt `'on'`/`'off'` in `true`/`false` und Zahlen in Zahlen um (Typen und `worker-wrapper` sind eindeutig), der Authoring-Guide sagt das nicht, und das Beispiel in `API_REFERENCE.md` (`ha.getStateValue('group.living_room_lights') === 'off'`) kann nie wahr werden. Offen: Doku korrigieren.
+2. **Installation der `.mcpb` in der neuen Oberfläche:** Einstellungen → Desktop-App → Verwalten (neben Erweiterungen) → Erweiterte Einstellungen → Erweiterung installieren…; ein Doppelklick auf die Datei ging nicht. Der Hinweis im JSA-Panel ("double-click it") ist für diese Version falsch. Offen: Text im Panel (de/en) und `mcp.md` anpassen.
+3. **Endpunkt in der `.mcpb`:** das Panel nimmt den Hostnamen aus der Adresszeile (`window.location.hostname`), solange keine externe URL gesetzt ist. Wer JSA über eine Domain oder einen Tunnel öffnet, bekommt einen Endpunkt, den die Erweiterung nicht erreicht (Meldung "Verbindung zum Erweiterungs-Server nicht möglich"); mit der IP funktioniert es. Offen: Fehlersuche in `mcp.md`.
