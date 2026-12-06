@@ -20,6 +20,11 @@ function setup(t) {
   const librariesDir = path.join(scriptsDir, 'libraries');
   mkdirSync(librariesDir, { recursive: true });
   writeFileSync(path.join(scriptsDir, 'job.js'), `/**\n * @name Job\n * @npm axios, lodash\n */\nha.log('x');\n`);
+  writeFileSync(
+    path.join(scriptsDir, 'typed.ts'),
+    `ha.log('typed');
+`
+  );
   writeFileSync(path.join(scriptsDir, 'plain.js'), `ha.log('plain');\n`);
   writeFileSync(path.join(scriptsDir, 'blocked.js'), `ha.log('blocked');\n`);
   writeFileSync(path.join(librariesDir, 'lib.js'), `exports.x = 1;\n`);
@@ -79,6 +84,9 @@ function setup(t) {
     librariesDir,
     notifyStatusUpdate: () => statusUpdates++,
     proposals: { findOpen: (kind, name) => (kind === 'script' && name === 'pending.ts' ? { id: 7 } : undefined) },
+    ensureCompiled: async (fullPath) => {
+      calls.push(['compile', path.basename(fullPath)]);
+    },
     settleMs: 0,
   });
   manager.init();
@@ -123,6 +131,18 @@ test('control tools start, stop and restart scripts and call services', async (t
     ]);
     assert.ok(statusUpdates() > 0);
     assert.match((await call('start_script', { filename: 'job.js' })).text, /already running/);
+  });
+
+  await t.test('start_script compiles a TypeScript file first (the watcher only does it after 500 ms)', async () => {
+    const r = await call('start_script', { filename: 'typed.ts' });
+    assert.equal(r.isError, false);
+    assert.deepEqual(calls.splice(0), [
+      ['compile', 'typed.ts'],
+      ['start', 'typed.ts'],
+      ['saved', 'typed.ts'],
+    ]);
+    await call('stop_script', { filename: 'typed.ts' });
+    calls.splice(0);
   });
 
   await t.test('restart_script stops then starts', async () => {

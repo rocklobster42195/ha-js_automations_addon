@@ -259,6 +259,11 @@ class Kernel extends EventEmitter {
         librariesDir: config.LIBRARIES_DIR,
         notifyStatusUpdate: () => this.io?.emit('status_update'),
         proposals: this.mcpProposals,
+        ensureCompiled: async (fullPath: string) => {
+          const compiled = path.join(DIST_DIR, path.relative(SCRIPTS_DIR, fullPath).replace(/\.ts$/, '.js'));
+          const stale = !fs.existsSync(compiled) || fs.statSync(compiled).mtimeMs < fs.statSync(fullPath).mtimeMs;
+          if (stale) await this.compilerManager.transpile(fullPath);
+        },
       });
       this.mcpFeedback = new McpFeedbackStore(STORAGE_DIR);
       registerFeedbackTool(this.mcpProtocol, { store: this.mcpFeedback });
