@@ -1,3 +1,16 @@
+## [3.2.0-beta.14] - 2026-12-06
+
+- Merge pull request #44 from rocklobster42195/fix/history-compressed-rows
+- feat(mcp): tell assistants when a written script is not running and hint at top-level await; document it
+- fix: review findings for the state replay (batching, no removals, synthetic marker) and separate last_updated in history rows
+- fix: replay state changes missed during an HA reconnect to the scripts
+- style: prettier formatting for the history fix
+- docs: changelog entry for the history fix
+- fix(history): keep attributes and record time of compressed history rows
+- docs: correct callAction timeout and document the non-admin card action path
+
+---
+
 ## [3.2.0-beta.13] - 2026-11-25
 
 - feat: card actions for users without admin rights via hidden MQTT text entity
