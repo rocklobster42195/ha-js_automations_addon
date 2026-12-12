@@ -29,6 +29,9 @@ jobs:
       - name: Check formatting
         run: npm run format:check
 
+      - name: Typecheck frontend
+        run: npm run typecheck:frontend
+
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 

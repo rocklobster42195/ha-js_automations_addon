@@ -1365,11 +1365,11 @@ ha.mqtt.subscribe('diy/led/set', (topic, payload) => {
 | Nabu Casa / HA Cloud, no port forwarding                      | HA Automation Webhook |
 | Services that require a real response (GitHub, Stripe, Ko-fi) | `ha.onWebhook()`      |
 
-> **Requires:** the add-on's webhook port `3001` (fixed) reachable from the internet (router port forwarding or reverse proxy). Does **not** work through the Nabu Casa tunnel. A dedicated **Webhook Panel** in Developer Tools (Expert Mode) lists all active endpoints with copy-ready URLs and token management (reveal / rotate).
+> **Requires:** the add-on's webhook port (`3001` inside the add-on; the port reachable from outside can be changed in the add-on's **Network** settings in Home Assistant) reachable from the internet (router port forwarding or reverse proxy). Does **not** work through the Nabu Casa tunnel. A dedicated **Webhook Panel** in Developer Tools (Expert Mode) lists all active endpoints with copy-ready URLs and token management (reveal / rotate).
 
 ### `ha.onWebhook(id, handler)` / `ha.onWebhook(id, options, handler)`
 
-Registers a webhook endpoint at `:3001/webhook/<id>`. Default method is `POST`; set `options.method` for `GET`/`PUT`/`DELETE`/`PATCH`. Each ID maps to exactly one fixed path and one method — arbitrary custom routing is intentionally out of scope.
+Registers a webhook endpoint at `:<port>/webhook/<id>` (`3001` unless you changed the host port in the add-on's Network settings; the Webhook Panel always shows the real one). Default method is `POST`; set `options.method` for `GET`/`PUT`/`DELETE`/`PATCH`. Each ID maps to exactly one fixed path and one method — arbitrary custom routing is intentionally out of scope.
 
 A secret token is auto-generated and managed by JSA per webhook ID — never in script code, stable across reloads and restarts, verified automatically via the `X-Webhook-Secret` request header.
 
@@ -1484,7 +1484,7 @@ Handler timeout: **10 seconds** — if the handler doesn't respond in time, the 
 
 ### Settings
 
-The webhook server always listens on port **3001** (fixed — not configurable in Settings). The add-on's `config.yaml` publishes this port to the host so it's reachable from outside the container; only active while at least one script has a registered webhook.
+The webhook server listens on port **3001** inside the add-on (not configurable in Settings). The add-on's `config.yaml` publishes this port to the host; the port reachable from outside can be changed or switched off in Home Assistant under the add-on's **Network** settings, and the Webhook Panel shows the port that is actually published. Only active while at least one script has a registered webhook.
 
 | Key                 | Default   | Description                                                                                                                                                                       |
 | ------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

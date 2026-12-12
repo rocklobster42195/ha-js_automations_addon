@@ -515,6 +515,12 @@ The device block is added to the MQTT Discovery payload under the `device:` key 
 
 **Important caveat**: When a device block is present in the Discovery payload, HA generates the `entity_id` as `<device_name_slug>_<entity_name_slug>` instead of using the `default_entity_id` field. This is why the stale entity detection includes the "device-prefix" case (Case 4, §10). To avoid the mismatch, either omit `device:` or accept that HA controls the entity ID format when a device is specified.
 
+### Health Entities (System Device)
+
+`core/health-entities.ts` describes the add-on's own entities on the "JS Automations" device as pure data: scripts running, scripts with errors, a `problem` binary sensor (a failed script or safe mode), the Home Assistant connection and a read-only MQTT `update` entity. EntityManager announces them in `createSystemEntities()` and publishes their states on the SystemService stats tick, only when a value changed. The update entity exists only inside the add-on: installed and latest version come from the Supervisor (`/addons/self/info`), checked on every MQTT connect and hourly. All `unique_id`s contain `_system_`, which protects them from the orphan cleanup.
+
+There is deliberately no "MQTT connected" sensor: it would be delivered over MQTT and could never report "off"; a lost broker shows the whole device as unavailable instead.
+
 ---
 
 ## 10. MQTT Discovery: How Entities Are Created
@@ -1044,7 +1050,7 @@ The MCP server lets an external AI client (Claude Desktop, …) inspect and cont
 
 ### Why a separate port
 
-`WEBHOOK_PORT` (3001) is public by design; the MCP server grants script access and must be exposable independently (LAN/VPN vs. tunnel). Like the webhook port it is **fixed** (3002): the container only publishes ports declared in `config.yaml`, so a configurable port would silently break reachability. Stable and Beta both map it and share `STORAGE_DIR`, hence the token (`mcp.json`, excluded from backups via `backup-scope.ts`); the sibling-guard / `EADDRINUSE` retry mechanism is the same as for webhooks. `JSA_MCP_PORT` overrides the port for tests only.
+`WEBHOOK_PORT` (3001) is public by design; the MCP server grants script access and must be exposable independently (LAN/VPN vs. tunnel). Like the webhook port its **container** port is fixed (3002, declared in `config.yaml`); the **host** side is the user's choice in the add-on's Network settings in Home Assistant. `host-ports.ts` reads the real mapping from the Supervisor (`GET /addons/self/info` → `network`, `null` = not published) at startup, and `getPort()`/`getStatus()` of the MCP and webhook managers report that host port to the UI (the `.mcpb` URL is built from it), while the listeners keep using the container port. Stable and Beta both map it and share `STORAGE_DIR`, hence the token (`mcp.json`, excluded from backups via `backup-scope.ts`); the sibling-guard / `EADDRINUSE` retry mechanism is the same as for webhooks. `JSA_MCP_PORT` overrides the port for tests only.
 
 ### Modules (`js_automations/core/`)
 

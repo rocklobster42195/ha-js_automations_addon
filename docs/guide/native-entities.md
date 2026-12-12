@@ -25,6 +25,10 @@ Update the state at any time with `ha.update()`:
 ha.update('sensor.outside_temp', 21.5, { icon: 'mdi:sun-thermometer' });
 ```
 
+## The entity ID belongs to the script
+
+The ID you pass to `ha.register()` is the one the script reads and listens to (`ha.on()`, `ha.states`). If you change the entity ID in Home Assistant, JS Automations sets it back on the next start and says so in the log. To use another ID, change it in the script. Name, icon and area you choose in Home Assistant are kept.
+
 ## Device grouping
 
 Give several entities a shared device card in the HA UI with the `device` option:

@@ -185,7 +185,7 @@ Tips for prompts like this:
 
 ## Network and security
 
-- The server listens on **port 3002** (fixed, listed under the add-on's **Network** settings; the host port can be changed there). Stable and Beta add-ons share it and the token, so only one of them runs at a time.
+- The server listens on **port 3002** (fixed, listed under the add-on's **Network** settings; the host port can be changed or switched off there; the MCP panel always shows the port that is actually published). Stable and Beta add-ons share it and the token, so only one of them runs at a time.
 - It is deliberately separate from the webhook port (3001): webhooks are meant to be reachable from outside, MCP gives access to your scripts.
 - **Authentication:** one access token (Settings → MCP Server → _Access token_: show, copy, create new). Creating a new token immediately locks out every client using the old one. The token is **not part of backups**: after restoring a backup, a new token is created and you need to reinstall the `.mcpb` (or copy the config again).
 - **Protection:** per client address at most 300 requests per minute; 5 wrong tokens lock that address out for 10 minutes. Optional **IP allowlist** (addresses or IPv4 ranges such as `192.168.1.0/24`).

@@ -131,30 +131,37 @@ class RestoreManager {
       throw new Error(`Invalid zip file: ${(e as Error).message}`, { cause: e });
     }
 
-    for await (const entry of zipfile.eachEntry()) {
-      const destPath = path.join(tempDir, entry.fileName);
-      // Zip-slip guard: refuse any entry that would resolve outside tempDir.
-      if (!destPath.startsWith(tempDir + path.sep) && destPath !== tempDir) continue;
+    try {
+      for await (const entry of zipfile.eachEntry()) {
+        const destPath = path.join(tempDir, entry.fileName);
+        // Zip-slip guard: refuse any entry that would resolve outside tempDir.
+        if (!destPath.startsWith(tempDir + path.sep) && destPath !== tempDir) continue;
 
-      if (/[/\\]$/.test(entry.fileName)) {
-        fs.mkdirSync(destPath, { recursive: true });
-        continue;
+        if (/[/\\]$/.test(entry.fileName)) {
+          fs.mkdirSync(destPath, { recursive: true });
+          continue;
+        }
+
+        fs.mkdirSync(path.dirname(destPath), { recursive: true });
+        const readStream = await zipfile.openReadStreamPromise(entry);
+        await new Promise<void>((resolve, reject) => {
+          const writeStream = fs.createWriteStream(destPath);
+          readStream.on('error', reject);
+          writeStream.on('error', reject);
+          writeStream.on('finish', resolve);
+          readStream.pipe(writeStream);
+        });
       }
 
-      fs.mkdirSync(path.dirname(destPath), { recursive: true });
-      const readStream = await zipfile.openReadStreamPromise(entry);
-      await new Promise<void>((resolve, reject) => {
-        const writeStream = fs.createWriteStream(destPath);
-        readStream.on('error', reject);
-        writeStream.on('error', reject);
-        writeStream.on('finish', resolve);
-        readStream.pipe(writeStream);
-      });
+      const diff = this.diffAgainstCurrent(tempDir);
+      this.pending.set(restoreId, { tempDir, diff, createdAt: Date.now() });
+      return { restoreId, diff };
+    } catch (e) {
+      // A bad entry or a failed write mid-extraction must not leave the scratch dir behind.
+      zipfile.close();
+      fs.rmSync(tempDir, { recursive: true, force: true });
+      throw e;
     }
-
-    const diff = this.diffAgainstCurrent(tempDir);
-    this.pending.set(restoreId, { tempDir, diff, createdAt: Date.now() });
-    return { restoreId, diff };
   }
 
   getPendingDiff(restoreId: string): RestoreDiff | undefined {

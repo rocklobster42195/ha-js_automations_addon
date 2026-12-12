@@ -13,6 +13,9 @@ export interface JsaSocket {
 export interface JsaI18next {
   t(key: string, options?: Record<string, unknown>): string;
   language: string;
+  isInitialized?: boolean;
+  on?(event: string, cb: () => void): void;
+  off?(event: string, cb: () => void): void;
 }
 
 export interface JsaScriptCapabilities {

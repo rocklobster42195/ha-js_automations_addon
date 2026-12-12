@@ -9,6 +9,15 @@ import ScriptHeaderParser from './script-header-parser';
 import ScriptWatcher from './script-watcher';
 import ScriptCommandRouter from './script-command-router';
 import TypeDefinitionGenerator from './type-definition-generator';
+import {
+  HEALTH_ENTITIES,
+  UPDATE_ENTITY,
+  discoveryOf,
+  fetchAddonUpdate,
+  healthStates,
+  updateState,
+  type HealthEntity,
+} from './health-entities';
 import type HAConnector from './ha-connection';
 // worker-manager.ts exports a singleton instance (export = new WorkerManager()), not
 // the class itself, so the type has to be derived from the module's export value.
@@ -19,9 +28,27 @@ import type MqttManager from './mqtt-manager';
 import type CompilerManager from './compiler-manager';
 import type BlocklyCompiler from './blockly-compiler';
 
+/** Same slug the device identifier / unique_id of a script uses (jsa_script_<slug>, jsa_<slug>_<object>). */
+const toScriptSlug = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-z0-9_]/g, '');
+
+/**
+ * Whether a discovery payload asks Home Assistant for a particular entity id. Only then may a different id in Home
+ * Assistant be treated as wrong: @expose switches and buttons ask for none, Home Assistant derives theirs from the
+ * device name, and the key they are stored under here (switch.jsa_<slug>) is internal.
+ */
+const requestsEntityId = (payload: any): boolean => !!(payload?.default_entity_id || payload?.object_id);
+
 interface SystemServiceLike {
   on(event: 'system_stats_updated', listener: (stats: any) => void): void;
+  isSafeMode?: boolean;
 }
+
+/** How often the Supervisor is asked whether a newer add-on version exists. */
+const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 class EntityManager {
   haConnection: HAConnector;
@@ -35,6 +62,9 @@ class EntityManager {
   warnedEntities: Set<string>;
   typings: TypeDefinitionGenerator;
   watcher: ScriptWatcher;
+  /** topic -> last published health payload, so the 2 s stats tick only publishes what changed. */
+  private _healthPublished = new Map<string, string>();
+  private _updateCheckedAt = 0;
 
   /**
    * @param haConnection - The Home Assistant connection manager.
@@ -69,19 +99,21 @@ class EntityManager {
 
     new ScriptCommandRouter(workerManager as any, stateManager, haConnection as any, mqttManager as any);
 
-    this.mqttManager.on('status_change', async (status: any) => {
-      if (status.connected) {
-        await this.startupAudit();
-        this.createSystemEntities();
-        const activeScripts = this.workerManager.getScripts().map((p) => path.basename(p, path.extname(p)));
-        this.cleanupOrphanedEntities(activeScripts);
-        this.createExposedEntities();
-      }
+    this.mqttManager.on('status_change', (status: any) => {
+      if (status.connected) void this.onMqttConnected();
     });
 
     this.workerManager.on('script_start', (data: any) => this.handleScriptLifecycle(data, 'start'));
     this.workerManager.on('script_exit', (data: any) => this.handleScriptLifecycle(data, 'stop'));
-    this.workerManager.on('create_entity', (data: any) => this.handleDynamicEntity(data));
+    this.workerManager.on('create_entity', (data: any) => {
+      this.handleDynamicEntity(data).catch((err: Error) => {
+        this.workerManager.emit('log', {
+          source: 'System',
+          message: `[EntityManager] Registering ${data?.entityId} failed: ${err.message}`,
+          level: 'error',
+        });
+      });
+    });
     this.workerManager.on('update_entity_state', (data: any) => this.handleEntityStateUpdate(data));
     this.workerManager.on('request_device_cleanup', (name: string) => this.checkDeviceCleanup(name));
     this.workerManager.on('sweep_entity_removed', (entityId: string) => {
@@ -117,6 +149,34 @@ class EntityManager {
       }
     );
     this.watcher.start();
+  }
+
+  /**
+   * Runs the entity sync after every (re)connect of the MQTT broker: registry audit, orphan cleanup,
+   * then the exposed + system entities. The steps run one after the other and never reject, because
+   * nothing awaits this from the event handler.
+   */
+  async onMqttConnected(): Promise<void> {
+    try {
+      // Scripts usually start before the broker is up, so their 'online' publish from handleScriptLifecycle
+      // was skipped (or an old retained 'offline' is still on the broker). Announce the running ones again.
+      for (const file of this.workerManager.workers?.keys() ?? []) {
+        const slug = toScriptSlug(path.basename(file, path.extname(file)));
+        this.mqttManager.publish(`jsa/script/${slug}/status`, 'online', { retain: true });
+      }
+      await this.startupAudit();
+      const activeScripts = this.workerManager.getScripts().map((p) => path.basename(p, path.extname(p)));
+      // When HA and MQTT are ready this ends with createExposedEntities() (which creates the system entities
+      // too). If it was skipped, create them here so the sync still happens.
+      const ran = await this.cleanupOrphanedEntities(activeScripts);
+      if (!ran) await this.createExposedEntities();
+    } catch (err: any) {
+      this.workerManager.emit('log', {
+        source: 'System',
+        message: `[EntityManager] Entity sync after MQTT connect failed: ${err.message}`,
+        level: 'warn',
+      });
+    }
   }
 
   /**
@@ -218,10 +278,7 @@ class EntityManager {
         ? meta.name
         : scriptNameRaw.replace(/[_-]/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase());
 
-    const scriptSlug = scriptNameRaw
-      .toLowerCase()
-      .replace(/\s+/g, '_')
-      .replace(/[^a-z0-9_]/g, '');
+    const scriptSlug = toScriptSlug(scriptNameRaw);
 
     // Extract domain and the object part (everything after the first dot)
     const domain = entityId.split('.')[0];
@@ -340,10 +397,19 @@ class EntityManager {
     // For device entities: set suggested_area as a discovery-time hint.
     // Standalone entities get their area set post-registration via WebSocket API.
     if (payload.device && (config.area || config.suggested_area)) {
-      const { areas } = await this.haConnection.getHAMetadata();
-      const areaName = config.area || config.suggested_area;
-      const areaId = this.resolveId(areaName, areas as any[], 'area_id');
-      if (areaId) payload.device.suggested_area = areaName;
+      try {
+        const { areas } = await this.haConnection.getHAMetadata();
+        const areaName = config.area || config.suggested_area;
+        const areaId = this.resolveId(areaName, areas as any[], 'area_id');
+        if (areaId) payload.device.suggested_area = areaName;
+      } catch (err: any) {
+        // Only a hint: the post-registration step applies the area again once HA answers.
+        this.workerManager.emit('log', {
+          source: 'System',
+          message: `[EntityManager] Could not resolve area for ${entityId}: ${err.message}`,
+          level: 'warn',
+        });
+      }
     }
 
     // Check for potential icon conflicts with device_class
@@ -386,7 +452,10 @@ class EntityManager {
 
         // Case 1: same unique_id, wrong entity_id
         const staleById = entityReg.find((e) => e.unique_id === uniqueId && e.entity_id !== entityId);
-        if (staleById) await removeStale(staleById);
+        if (staleById) {
+          this._noteEntityIdReset(staleById.entity_id, entityId);
+          await removeStale(staleById);
+        }
 
         // Check if entity is already correctly placed (same unique_id, correct entity_id).
         // If so, skip the topic clear — clearing causes HA MQTT to drop the entity from
@@ -410,8 +479,14 @@ class EntityManager {
           .replace(/^_|_$/g, '');
         const nameEntityId = `${domain}.${nameSlug}`;
         if (nameEntityId !== entityId) {
+          // Only this script's own leftovers: another script's entity (or a live one of ours) can legitimately
+          // sit at the same name-slug entity_id and must never be removed here.
           const staleByName = entityReg.find(
-            (e) => e.entity_id === nameEntityId && e.unique_id?.startsWith('jsa_') && e !== staleById
+            (e) =>
+              e.entity_id === nameEntityId &&
+              e.unique_id?.startsWith(`jsa_${scriptSlug}_`) &&
+              e !== staleById &&
+              !this.workerManager.nativeEntities.has(nameEntityId)
           );
           if (staleByName) await removeStale(staleByName);
         }
@@ -752,6 +827,19 @@ class EntityManager {
   }
 
   /**
+   * The script decides the entity id (ha.on() and ha.states use it), so a different id in Home Assistant is set
+   * back. Said out loud, because otherwise a manual rename seems to undo itself for no reason. Name, icon and
+   * area chosen in Home Assistant are kept (checked live).
+   */
+  private _noteEntityIdReset(found: string, wanted: string): void {
+    this.workerManager.emit('log', {
+      source: 'System',
+      message: `[EntityManager] Entity id was ${found} in Home Assistant, set back to ${wanted}. To use another id, change it in the script.`,
+      level: 'info',
+    });
+  }
+
+  /**
    * Notes (once per entity, at info level) that Home Assistant may ignore the icon because of the device_class.
    * Not a warning: nothing is wrong, and a script with many such entities would otherwise fill the log on every start.
    * @param entityId - The entity ID.
@@ -823,19 +911,60 @@ class EntityManager {
       if (update.state === undefined || update.state === null || isNaN(update.state)) continue;
       this.mqttManager.publish(`jsa/sensor/${update.slug}/state`, update.state.toString(), { retain: true });
     }
+
+    this._publishHealth();
+    if (Date.now() - this._updateCheckedAt > UPDATE_CHECK_INTERVAL_MS) await this._publishAddonUpdate();
   }
 
-  /**
-   * Ensures that system-wide entities (CPU, RAM) are registered
-   * within the central "JS Automations" device.
-   */
-  async createSystemEntities(): Promise<void> {
-    const device = {
+  /** Publishes the health states that differ from what was published last. */
+  private _publishHealth(): void {
+    const failed = [...this.workerManager.lastExitState.entries()]
+      .filter(([, state]) => state === 'error')
+      .map(([filename]) => filename);
+    const messages = healthStates({
+      running: [...this.workerManager.workers.keys()],
+      failed,
+      safeMode: !!this.systemService.isSafeMode,
+      haConnected: !!this.haConnection.isReady,
+    });
+    for (const { topic, payload } of messages) {
+      if (this._healthPublished.get(topic) === payload) continue;
+      this._healthPublished.set(topic, payload);
+      this.mqttManager.publish(topic, payload, { retain: true });
+    }
+  }
+
+  /** Announces the read-only update entity, only when the Supervisor can name the versions. */
+  private async _publishAddonUpdate(): Promise<void> {
+    this._updateCheckedAt = Date.now();
+    const update = await fetchAddonUpdate();
+    if (!update) return;
+    this._announceHealthEntity(UPDATE_ENTITY);
+    const { topic, payload } = updateState(update);
+    this.mqttManager.publish(topic, payload, { retain: true });
+  }
+
+  private _announceHealthEntity(entity: HealthEntity): void {
+    const discovery = discoveryOf(entity, this._systemDevice());
+    this.mqttManager.publish(discovery.topic, discovery.payload, { retain: true });
+    this.workerManager.registerEntity('system', discovery.entityId, discovery.payload);
+  }
+
+  private _systemDevice(): Record<string, unknown> {
+    return {
       identifiers: ['jsa_system_device'],
       name: 'JS Automations',
       manufacturer: 'JS Automations',
       model: 'System',
     };
+  }
+
+  /**
+   * Ensures that system-wide entities (CPU, RAM, add-on health) are registered
+   * within the central "JS Automations" device.
+   */
+  async createSystemEntities(): Promise<void> {
+    const device = this._systemDevice();
 
     const entities = [
       {
@@ -876,6 +1005,11 @@ class EntityManager {
       this.mqttManager.publish(discoveryTopic, payload, { retain: true });
       this.workerManager.registerEntity('system', `sensor.jsa_${entity.slug}`, payload);
     }
+
+    for (const entity of HEALTH_ENTITIES) this._announceHealthEntity(entity);
+    // A (re)connected broker may have lost the retained states: publish all of them again on the next tick.
+    this._healthPublished.clear();
+    await this._publishAddonUpdate();
   }
 
   async createExposedEntities(): Promise<void> {
@@ -1025,14 +1159,19 @@ class EntityManager {
       };
 
       for (const [localEntityId, localPayload] of this.workerManager.nativeEntities.entries()) {
-        if (!localPayload?.unique_id) continue;
+        if (!localPayload?.unique_id || !requestsEntityId(localPayload)) continue;
 
         // Pass 1: our entity landed under wrong entity_id in HA (e.g. _2 suffix).
         // The ACK poll will fix this at runtime, but removing it here before scripts
         // start gives HA a clean slate for the first ha.register() call.
-        const ourEntry = entityReg.find((e) => e.unique_id === localPayload.unique_id && e.entity_id !== localEntityId);
-        if (ourEntry)
+        // The add-on's own system entities are left alone: the user may rename those.
+        const ourEntry = localPayload.unique_id.includes('_system_')
+          ? undefined
+          : entityReg.find((e) => e.unique_id === localPayload.unique_id && e.entity_id !== localEntityId);
+        if (ourEntry) {
+          this._noteEntityIdReset(ourEntry.entity_id, localEntityId);
           await removeEntry(ourEntry, `our entity landed as "${ourEntry.entity_id}", expected "${localEntityId}"`);
+        }
 
         // Pass 2: something else is occupying our desired entity_id with a different
         // unique_id (a blocker). This is the ROOT CAUSE of _2 collisions — HA will
@@ -1067,10 +1206,11 @@ class EntityManager {
    * Compares the Home Assistant entity registry with local scripts.
    * 1. Removes entities in HA that no longer have a corresponding script file.
    * 2. Ensures all @expose entities exist (Self-Healing).
+   * @returns false when skipped because HA or MQTT is not connected, true after a full run.
    */
-  async cleanupOrphanedEntities(activeScriptNames: string[]): Promise<void> {
+  async cleanupOrphanedEntities(activeScriptNames: string[]): Promise<boolean> {
     // Ensure connection to both HA (for registry access) and MQTT (for purging retained messages).
-    if (!this.haConnection.isReady || !this.mqttManager.isConnected) return;
+    if (!this.haConnection.isReady || !this.mqttManager.isConnected) return false;
 
     this.workerManager.emit('log', {
       source: 'System',
@@ -1084,7 +1224,7 @@ class EntityManager {
     // CLEANUP RELIC: Specifically target stubborn legacy entities or prefixed ghost variations.
     // This part targets entities from the old custom integration (platform === 'js_automations').
     const stubbornEntities = entityReg.filter(
-      (e) => e.entity_id.includes('js_automations_') || (e.platform === null && e.entity_id.startsWith('sensor.jsa_'))
+      (e) => e.platform === 'js_automations' || (e.platform === null && e.entity_id.startsWith('sensor.jsa_'))
     );
 
     for (const ghost of stubbornEntities) {
@@ -1118,7 +1258,8 @@ class EntityManager {
     this.workerManager.saveRegistry();
 
     const deviceMap = new Map(deviceReg.map((d) => [d.id, d]));
-    const lowerActiveScripts = activeScriptNames.map((n) => n.toLowerCase());
+    // Compared as slugs: the device identifier carries the slug, the active list the raw file basename.
+    const lowerActiveScripts = activeScriptNames.map(toScriptSlug);
     const noActiveScripts = lowerActiveScripts.length === 0;
 
     // Filter for entities owned by our system (legacy platform or MQTT jsa_ prefix)
@@ -1217,11 +1358,11 @@ class EntityManager {
       // (e.g. created by an older code version before the object_id fix).
       // We find any local registry entry whose unique_id matches — if the entity_id
       // differs from what HA has, remove the stale HA entry so it gets recreated correctly.
-      if (!isRelic && lowerActiveScripts.includes(scriptName.toLowerCase())) {
+      if (!isRelic && lowerActiveScripts.includes(toScriptSlug(scriptName))) {
         const localEntry = Array.from(this.workerManager.nativeEntities.entries()).find(
           ([, payload]: [string, any]) => payload?.unique_id === entity.unique_id
         );
-        if (localEntry && localEntry[0] !== entity.entity_id) {
+        if (localEntry && requestsEntityId(localEntry[1]) && localEntry[0] !== entity.entity_id) {
           this.workerManager.emit('log', {
             source: 'System',
             message: `[EntityManager] Stale entity_id in HA: ${entity.entity_id} → should be ${localEntry[0]}. Removing stale entry.`,
@@ -1234,7 +1375,7 @@ class EntityManager {
         continue; // Active-script entities are managed elsewhere; never orphan-remove them
       }
 
-      if (isRelic || !lowerActiveScripts.includes(scriptName.toLowerCase())) {
+      if (isRelic || !lowerActiveScripts.includes(toScriptSlug(scriptName))) {
         const action = isRelic ? 'Removing integration relic' : 'Removing orphaned MQTT entity from HA registry';
         this.workerManager.emit('log', {
           source: 'System',
@@ -1265,7 +1406,7 @@ class EntityManager {
         // Find the actual filename (js or ts) from the manager's map
         const fileName = Array.from(this.workerManager.scriptEntityMap.keys()).find((k) => {
           const base = path.basename(k, path.extname(k));
-          return base.toLowerCase() === scriptName!.toLowerCase();
+          return toScriptSlug(base) === toScriptSlug(scriptName!);
         });
         if (fileName) {
           await this.workerManager.removeScriptEntities(fileName);
@@ -1278,7 +1419,7 @@ class EntityManager {
     // Snapshot the entries first to avoid modifying the map while iterating.
     for (const [file, entityIds] of [...this.workerManager.scriptEntityMap.entries()]) {
       if (file === 'system') continue;
-      const basename = path.basename(file, path.extname(file)).toLowerCase();
+      const basename = toScriptSlug(path.basename(file, path.extname(file)));
       if (!lowerActiveScripts.includes(basename) && entityIds.size > 0) {
         this.workerManager.emit('log', {
           source: 'System',
@@ -1293,6 +1434,7 @@ class EntityManager {
     await this.cleanupOrphanedDevices();
 
     await this.createExposedEntities();
+    return true;
   }
 
   /**
@@ -1331,9 +1473,10 @@ class EntityManager {
         // SAFETY: Only log as a script-owned candidate if it's explicitly a script device
         // identifier. This protects the main "JS Automations" system device from ever being
         // treated as a pruning candidate.
-        const identifiers = device.identifiers
-          .filter((idPair: any) => idPair[1].includes('_script_'))
-          .map((idPair: any) => idPair[1]);
+        // Identifiers are [domain, id] pairs, but older registry data can hold plain strings.
+        const identifiers = (device.identifiers as any[])
+          .map((idPair) => (Array.isArray(idPair) ? idPair[1] : idPair))
+          .filter((id): id is string => typeof id === 'string' && id.includes('_script_'));
 
         if (identifiers.length > 0) {
           // In MQTT Discovery, devices are automatically removed when all associated

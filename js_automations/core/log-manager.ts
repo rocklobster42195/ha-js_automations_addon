@@ -28,8 +28,11 @@ class LogManager extends EventEmitter {
   buffer: LogEntry[];
   maxEntries: number;
   flushIntervalMs: number;
+  /** True while the buffer holds something that no write has picked up yet. */
   isDirty: boolean;
   systemLogLevel: string;
+  private writing = false;
+  private flushAgain = false;
   private urgentFlushTimer: ReturnType<typeof setTimeout> | null;
   private flushInterval: ReturnType<typeof setInterval>;
 
@@ -142,15 +145,27 @@ class LogManager extends EventEmitter {
    */
   flush(): void {
     if (!this.isDirty) return;
+    // Never two writes to the same file at once: remember the request and run it when this one is done.
+    if (this.writing) {
+      this.flushAgain = true;
+      return;
+    }
 
-    // Create a snapshot of the current buffer to write
+    // Create a snapshot of the current buffer to write. Marked clean now, so that an entry added while the
+    // write is running marks the buffer dirty again instead of being counted as saved.
     const data = JSON.stringify(this.buffer, null, 2);
+    this.isDirty = false;
+    this.writing = true;
 
     fs.writeFile(this.logFile, data, (err) => {
+      this.writing = false;
+      const again = this.flushAgain;
+      this.flushAgain = false;
       if (err) {
+        this.isDirty = true; // the periodic flush tries again
         console.error('❌ Failed to write logs.json', err);
-      } else {
-        this.isDirty = false;
+      } else if (again && this.isDirty) {
+        this._scheduleUrgentFlush();
       }
     });
   }
@@ -159,7 +174,8 @@ class LogManager extends EventEmitter {
    * Synchronously writes to disk (for shutdown).
    */
   flushSync(): void {
-    if (!this.isDirty) return;
+    // A write still in progress may not finish before the process exits, so write in that case too.
+    if (!this.isDirty && !this.writing) return;
     try {
       fs.writeFileSync(this.logFile, JSON.stringify(this.buffer, null, 2));
       this.isDirty = false;

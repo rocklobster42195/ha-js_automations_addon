@@ -70,8 +70,9 @@ class CapabilityAnalyzer {
   static _preprocess(source: string): string {
     // Remove leading JSDoc block
     let s = source.replace(/^\s*\/\*\*([\s\S]*?)\*\//, '');
-    // Remove inline // comments (not inside strings — best-effort)
-    s = s.replace(/\/\/[^\n]*/g, '');
+    // Remove // comments but keep string/template literals intact, so a URL such as 'http://x'
+    // does not swallow the rest of its line.
+    s = s.replace(/(['"`])(?:\\[\s\S]|(?!\1)[^\\\n])*\1|\/\/[^\n]*/g, (m) => (m.startsWith('//') ? '' : m));
     return s;
   }
 

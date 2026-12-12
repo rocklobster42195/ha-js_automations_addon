@@ -74,6 +74,7 @@ Simple triggers are often best left as YAML automations. Reach for JS Automation
 
 **Data and safety**
 
+- **Health entities** — The add-on reports itself on the _JS Automations_ device in Home Assistant: running scripts, scripts with errors, CPU and RAM use, the connection to Home Assistant, whether a newer version is available, and a `Problem` sensor you can trigger a notification on (needs MQTT).
 - **Persistent Store & Secrets** — Share data between scripts or survive reboots with `ha.store` and `ha.persistent()`. Values can be marked as secrets, shared per script, and optionally encrypted at rest.
 - **Capability Transparency** — Scripts declare `@permission network`, `@permission fs:write`, etc. in their header. The script list shows capability badges, warns about undeclared usage, and can enforce permissions at runtime. See the [Security model](https://github.com/rocklobster42195/ha-js_automations_addon/blob/main/docs/guide/security.md).
 

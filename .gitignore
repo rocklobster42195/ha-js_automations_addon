@@ -97,6 +97,9 @@ js_automations/core/mcp-tools-read.js
 js_automations/core/mcp-tools-control.js
 js_automations/core/mcp-tools-write.js
 js_automations/core/mcp-prompts.js
+js_automations/core/mcp-store-policy.js
+js_automations/core/host-ports.js
+js_automations/core/health-entities.js
 js_automations/core/mcpb-builder.js
 js_automations/core/mcp-feedback-store.js
 js_automations/core/mcp-tools-feedback.js
@@ -135,3 +138,7 @@ js_automations/routes/backup-route.js
 js_automations/routes/git-route.js
 js_automations/routes/restore-route.js
 js_automations/server.js
+.env.roborock
+
+# Local roadmap (written via Claude Android app)
+docs/internal/ideas-roadmap.md
