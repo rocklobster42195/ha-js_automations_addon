@@ -889,12 +889,12 @@ class EntityManager {
       this.mqttManager.publish(`jsa/sensor/${update.slug}/state`, update.state.toString(), { retain: true });
     }
 
-    this._publishHealth(stats);
+    this._publishHealth();
     if (Date.now() - this._updateCheckedAt > UPDATE_CHECK_INTERVAL_MS) await this._publishAddonUpdate();
   }
 
   /** Publishes the health states that differ from what was published last. */
-  private _publishHealth(stats: any): void {
+  private _publishHealth(): void {
     const failed = [...this.workerManager.lastExitState.entries()]
       .filter(([, state]) => state === 'error')
       .map(([filename]) => filename);
@@ -903,8 +903,6 @@ class EntityManager {
       failed,
       safeMode: !!this.systemService.isSafeMode,
       haConnected: !!this.haConnection.isReady,
-      ramPercent: typeof stats?.ram_used_pct === 'number' ? stats.ram_used_pct : null,
-      ramOfContainerLimit: !!stats?.container_mem_limit,
     });
     for (const { topic, payload } of messages) {
       if (this._healthPublished.get(topic) === payload) continue;

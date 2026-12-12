@@ -16,8 +16,6 @@ const healthy = {
   failed: [],
   safeMode: false,
   haConnected: true,
-  ramPercent: 42,
-  ramOfContainerLimit: true,
 };
 const asMap = (messages) => new Map(messages.map((m) => [m.topic, m.payload]));
 
@@ -40,7 +38,6 @@ test('states of a healthy add-on', () => {
   assert.equal(states.get('jsa/sensor/system_scripts_running/state'), '2');
   assert.deepEqual(JSON.parse(states.get('jsa/sensor/system_scripts_running/attributes')).scripts, ['a.ts', 'b.ts']);
   assert.equal(states.get('jsa/sensor/system_scripts_error/state'), '0');
-  assert.equal(states.get('jsa/sensor/system_mem_percent/state'), '42');
   assert.equal(states.get('jsa/binary_sensor/system_problem/state'), 'OFF');
   assert.equal(states.get('jsa/binary_sensor/system_ha_connection/state'), 'ON');
 });
@@ -52,12 +49,6 @@ test('problem is on for a failed script and in safe mode', () => {
   assert.deepEqual(JSON.parse(failed.get('jsa/binary_sensor/system_problem/attributes')).failed_scripts, ['broken.ts']);
   const safe = asMap(healthStates({ ...healthy, safeMode: true }));
   assert.equal(safe.get('jsa/binary_sensor/system_problem/state'), 'ON');
-});
-
-test('unknown RAM is not reported as zero, and the basis of the percentage is named', () => {
-  const states = asMap(healthStates({ ...healthy, ramPercent: null, ramOfContainerLimit: false }));
-  assert.equal(states.get('jsa/sensor/system_mem_percent/state'), 'None');
-  assert.equal(JSON.parse(states.get('jsa/sensor/system_mem_percent/attributes')).of, 'host memory');
 });
 
 test('update state names installed and latest version, the channel and the release notes', () => {
@@ -123,8 +114,8 @@ test('EntityManager announces the entities and publishes states only when they c
   assert.ok(registered.includes('sensor.jsa_system_scripts_running'));
   assert.ok(!registered.includes('update.jsa_system_update'), 'no update entity without a Supervisor');
 
-  const stats = { cpu: 1, app_ram: 100, ram_used_pct: 10, container_mem_limit: 512 };
-  const healthTopics = () => published.filter(([topic]) => /system_(scripts|mem_percent|problem|ha_)/.test(topic));
+  const stats = { cpu: 1, app_ram: 100 };
+  const healthTopics = () => published.filter(([topic]) => /system_(scripts|problem|ha_)/.test(topic));
   published.length = 0;
   await em.updateSystemStates(stats);
   assert.ok(healthTopics().length > 0);

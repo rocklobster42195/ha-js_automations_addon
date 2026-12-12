@@ -1,7 +1,7 @@
 // core/health-entities.ts
 //
 // The add-on's own health as Home Assistant entities, on the "JS Automations" system device: how many scripts run,
-// which failed, RAM use, whether a new add-on version is available, and one `problem` sensor to notify on.
+// which failed, the Home Assistant connection, whether a new add-on version is available, and one `problem` sensor to notify on.
 // Everything here is pure (inputs in, MQTT payloads out); EntityManager publishes. All unique_ids contain
 // "_system_", which the orphan cleanup treats as protected.
 
@@ -12,9 +12,6 @@ export interface HealthInput {
   failed: string[];
   safeMode: boolean;
   haConnected: boolean;
-  ramPercent: number | null;
-  /** True when ramPercent is measured against the container's memory limit, false when against the host's RAM. */
-  ramOfContainerLimit: boolean;
 }
 
 export interface AddonUpdate {
@@ -55,14 +52,6 @@ export const HEALTH_ENTITIES: HealthEntity[] = [
     name: 'Scripts With Errors',
     icon: 'mdi:alert-circle-outline',
     extra: { state_class: 'measurement' },
-    hasAttributes: true,
-  },
-  {
-    domain: 'sensor',
-    slug: 'system_mem_percent',
-    name: 'RAM Usage Percent',
-    icon: 'mdi:memory',
-    extra: { unit_of_measurement: '%', state_class: 'measurement' },
     hasAttributes: true,
   },
   {
@@ -120,10 +109,6 @@ export function healthStates(input: HealthInput): HealthState[] {
   const values: Record<string, { state: string; attributes?: Record<string, unknown> }> = {
     system_scripts_running: { state: String(running.length), attributes: { scripts: running } },
     system_scripts_error: { state: String(failed.length), attributes: { scripts: failed } },
-    system_mem_percent: {
-      state: input.ramPercent === null ? 'None' : String(input.ramPercent),
-      attributes: { of: input.ramOfContainerLimit ? 'container limit' : 'host memory' },
-    },
     system_problem: {
       state: failed.length || input.safeMode ? 'ON' : 'OFF',
       attributes: { failed_scripts: failed, safe_mode: input.safeMode },
