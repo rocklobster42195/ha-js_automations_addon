@@ -1,3 +1,34 @@
+## [3.3.0-beta.0] - 2026-12-12
+
+- Merge pull request #53 from rocklobster42195/feature/core-tests-entity-hardening
+- Merge pull request #54 from rocklobster42195/chore/dependency-updates
+- build(deps): update dependencies, fix audit findings, hold webdav at 5.11
+- fix(entities): do not remove `@expose` switches and buttons on every start for their entity id
+- feat(entities): say in the log when a changed entity id is set back, leave system entities renameable
+- ci: typecheck the frontend
+- fix(log): do not count entries added during a write as saved, never write the log twice at once
+- fix(health): drop the RAM percent sensor, without a container limit it showed the whole host
+- feat(health): report the add-on's own health as Home Assistant entities
+- fix(ui): type the i18next members the event inspector uses
+- Merge branch 'main' into feature/core-tests-entity-hardening
+- chore: ignore compiled host-ports.js
+- feat(ports): show the real host ports for webhooks and MCP
+- fix(entities): re-announce running scripts as online after MQTT connect
+- fix(entities): area lookup failure no longer aborts registration; log create_entity failures
+- fix(entities): tolerate string device identifiers in orphan-device scan
+- fix(entities): run the post-MQTT-connect entity sync sequentially, once, and without unhandled rejections
+- fix(entities): never remove other scripts' entities in stale cleanup; compare script slugs in orphan cleanup; anchor ghost purge to the legacy platform
+- test: script-notes, mcp-script-files, snippet-sandbox
+- test: fs-service sandbox, quotas, rotation
+- test: log-manager
+- test: settings-schema and settings-manager
+- fix(restore): remove scratch dir when extraction fails mid-zip
+- test: restore-manager
+- fix(capabilities): keep string literals when stripping // comments; test: backup-manager
+- refactor(mcp): single store policy text; test: add core module tests
+
+---
+
 <!-- NEXT -->
 
 ---
