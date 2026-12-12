@@ -203,3 +203,50 @@ test('after an MQTT (re)connect every running script is announced as online agai
     ['jsa/script/my_script/status', 'online'],
   ]);
 });
+
+test('an entity id changed in Home Assistant is set back with a visible note', async () => {
+  const t = make({
+    registry: [{ entity_id: 'sensor.renamed_by_user', unique_id: 'jsa_a_foo', platform: 'mqtt' }],
+  });
+  await t.em.handleDynamicEntity({ filename: 'a.ts', entityId: 'sensor.foo', config: { name: 'Foo' } });
+  assert.deepEqual(t.removed, ['sensor.renamed_by_user']);
+  const note = t.logs.find((l) => l.level === 'info' && l.message.includes('sensor.renamed_by_user'));
+  assert.ok(note, 'the user must be able to see why the id changed back');
+  assert.match(note.message, /sensor\.foo/);
+  assert.match(note.message, /in the script/);
+});
+
+test('removing another kind of leftover does not claim the id was changed', async () => {
+  const t = make({
+    registry: [{ entity_id: 'sensor.temperature', unique_id: 'jsa_a_legacy_temperature', platform: 'mqtt' }],
+  });
+  await t.em.handleDynamicEntity({ filename: 'a.ts', entityId: 'sensor.foo', config: { name: 'Temperature' } });
+  assert.ok(!t.logs.some((l) => l.level === 'info' && l.message.includes('in the script')));
+});
+
+test('the startup audit says so when it sets the id of a ha.register entity back', async () => {
+  const t = make({
+    registry: [
+      { entity_id: 'sensor.my_name', unique_id: 'jsa_a_foo', platform: 'mqtt' },
+      { entity_id: 'switch.matter', unique_id: 'jsa_switch_matter', platform: 'mqtt' },
+      { entity_id: 'binary_sensor.my_problem', unique_id: 'jsa_system_problem', platform: 'mqtt' },
+    ],
+  });
+  t.em.workerManager.nativeEntities.set('sensor.foo', {
+    unique_id: 'jsa_a_foo',
+    default_entity_id: 'sensor.foo',
+  });
+  // an @expose switch: HA keeps its own id for it, so no claim that it was set back
+  t.em.workerManager.nativeEntities.set('switch.jsa_matter', { unique_id: 'jsa_switch_matter' });
+  t.em.workerManager.nativeEntities.set('binary_sensor.jsa_system_problem', {
+    unique_id: 'jsa_system_problem',
+    default_entity_id: 'binary_sensor.jsa_system_problem',
+  });
+
+  await t.em.startupAudit();
+
+  const notes = t.logs.filter((l) => l.level === 'info' && l.message.includes('set back to'));
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].message, /sensor\.my_name.*sensor\.foo/);
+  assert.ok(!t.removed.includes('binary_sensor.my_problem'), 'a renamed system entity stays as the user named it');
+});

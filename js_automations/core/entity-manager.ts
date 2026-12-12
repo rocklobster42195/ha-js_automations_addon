@@ -445,7 +445,10 @@ class EntityManager {
 
         // Case 1: same unique_id, wrong entity_id
         const staleById = entityReg.find((e) => e.unique_id === uniqueId && e.entity_id !== entityId);
-        if (staleById) await removeStale(staleById);
+        if (staleById) {
+          this._noteEntityIdReset(staleById.entity_id, entityId);
+          await removeStale(staleById);
+        }
 
         // Check if entity is already correctly placed (same unique_id, correct entity_id).
         // If so, skip the topic clear — clearing causes HA MQTT to drop the entity from
@@ -817,6 +820,19 @@ class EntityManager {
   }
 
   /**
+   * The script decides the entity id (ha.on() and ha.states use it), so a different id in Home Assistant is set
+   * back. Said out loud, because otherwise a manual rename seems to undo itself for no reason. Name, icon and
+   * area chosen in Home Assistant are kept (checked live).
+   */
+  private _noteEntityIdReset(found: string, wanted: string): void {
+    this.workerManager.emit('log', {
+      source: 'System',
+      message: `[EntityManager] Entity id was ${found} in Home Assistant, set back to ${wanted}. To use another id, change it in the script.`,
+      level: 'info',
+    });
+  }
+
+  /**
    * Notes (once per entity, at info level) that Home Assistant may ignore the icon because of the device_class.
    * Not a warning: nothing is wrong, and a script with many such entities would otherwise fill the log on every start.
    * @param entityId - The entity ID.
@@ -1141,9 +1157,15 @@ class EntityManager {
         // Pass 1: our entity landed under wrong entity_id in HA (e.g. _2 suffix).
         // The ACK poll will fix this at runtime, but removing it here before scripts
         // start gives HA a clean slate for the first ha.register() call.
-        const ourEntry = entityReg.find((e) => e.unique_id === localPayload.unique_id && e.entity_id !== localEntityId);
-        if (ourEntry)
+        // The add-on's own system entities are left alone: the user may rename those.
+        const ourEntry = localPayload.unique_id.includes('_system_')
+          ? undefined
+          : entityReg.find((e) => e.unique_id === localPayload.unique_id && e.entity_id !== localEntityId);
+        if (ourEntry) {
+          // Only ha.register() entities carry default_entity_id, so only they really come back under that id.
+          if (localPayload.default_entity_id) this._noteEntityIdReset(ourEntry.entity_id, localEntityId);
           await removeEntry(ourEntry, `our entity landed as "${ourEntry.entity_id}", expected "${localEntityId}"`);
+        }
 
         // Pass 2: something else is occupying our desired entity_id with a different
         // unique_id (a blocker). This is the ROOT CAUSE of _2 collisions — HA will
