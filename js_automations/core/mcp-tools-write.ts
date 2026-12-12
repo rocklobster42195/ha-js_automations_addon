@@ -6,8 +6,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { z } from 'zod';
 import type { McpProtocol, McpToolResult } from './mcp-protocol';
+import { hashText, type McpProposalStore, type Proposal } from './mcp-proposals';
+import { describeChange } from './mcp-change-summary';
 import { isValidScriptName, missingScriptMessage, resolveScript, type ScriptDirs } from './mcp-script-files';
-import { checkScript, checkSyntax, formatIssues } from './mcp-script-check';
+import { checkScript, checkSyntax, formatIssues, type CheckIssue } from './mcp-script-check';
 import { isSensitiveName, maskSecrets } from './mcp-secret-filter';
 import { applyEdits, type TextEdit } from './mcp-edits';
 import ScriptHeaderParser from './script-header-parser';
@@ -35,6 +37,19 @@ export interface McpWriteToolDeps extends ScriptDirs {
   notifyStatusUpdate: () => void;
   /** Tells open editors that a file changed on disk behind their back. */
   notifyContentChanged: (filename: string) => void;
+  /** Where proposals are kept while the access level is "propose" (see mcp-proposals.ts). */
+  proposals: McpProposalStore;
+  /** True while the access level is "propose": script and card changes become proposals instead of being written. */
+  isProposeMode: () => boolean;
+}
+
+export interface McpWriteTools {
+  /** Applies an open proposal through the normal write path. Fails (and marks it stale) when the file changed since. */
+  applyProposal(id: number): Promise<{ ok: boolean; message: string }>;
+  /** The text the proposal would replace (empty for a new file), for the diff view. */
+  proposalBefore(p: Proposal): string;
+  /** What the list shows for an open proposal: whether the file changed since (stale) and a one-line change summary. */
+  proposalInfo(p: Proposal): { stale: boolean; change: string };
 }
 
 const MAX_SOURCE_CHARS = 512_000;
@@ -48,7 +63,7 @@ const CARD_RELOAD_HINT =
   'Frontend: the card is installed or updated when the script runs (restart_script). Dashboards that are already open ' +
   'keep the old card until the browser tab is hard-reloaded (Ctrl+F5); a brand-new card is unknown to Lovelace until then.';
 const MAX_COMMIT_SUBJECT = 120;
-const COMMIT_MESSAGE_HINT = `Short description for the Git commit (up to ${MAX_COMMIT_SUBJECT} characters; longer text is cut)`;
+const COMMIT_MESSAGE_HINT = `ALWAYS pass this: one line saying WHAT changed and WHY, e.g. "heating: stop pre-heating while a window is open" (up to ${MAX_COMMIT_SUBJECT} characters; longer text is cut). Without it the Git history only gets an automatic summary of the changed lines.`;
 // Cut instead of rejecting: a validation error would only surface after the whole source was sent.
 const commitSubject = (message: unknown, fallback: string): string =>
   `mcp: ${(message ? String(message) : fallback).replace(/\s+/g, ' ').trim().slice(0, MAX_COMMIT_SUBJECT)}`;
@@ -56,7 +71,21 @@ const commitSubject = (message: unknown, fallback: string): string =>
 const text = (content: string): McpToolResult => ({ content });
 const fail = (message: string): McpToolResult => ({ content: message, isError: true });
 
-export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps): void {
+/** Quoted '***' values: what read_script/read_card show instead of a credential. */
+const MASKED_VALUE = /(["'`])\*\*\*\1/g;
+
+/** Writing back text with more masked values than the file has would replace real credentials with '***'. */
+function maskedWriteBack(previous: string | null | undefined, next: string): string | null {
+  const count = (t: string): number => (t.match(MASKED_VALUE) ?? []).length;
+  if (count(next) <= count(previous ?? '')) return null;
+  return (
+    "Not written — the source contains '***' values. read_script/read_card show credentials masked as '***'; writing them back " +
+    'would replace the real values. Use edit_script/edit_card for small changes, or leave those values out of the text you send and tell ' +
+    'the user which ones to fill in.'
+  );
+}
+
+export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps): McpWriteTools {
   const { workerManager, cardManager, depManager, gitManager, storeManager } = deps;
 
   /**
@@ -96,6 +125,27 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
 
   const rel = (fullPath: string): string => path.relative(deps.scriptsDir, fullPath).split(path.sep).join('/');
 
+  /** What the assistant is told when its change became a proposal instead of a write. */
+  const proposalReply = (p: Proposal, extra: string[], updated = false): McpToolResult => {
+    const what = p.kind === 'card' ? `card of "${p.filename}"` : `"${p.filename}"`;
+    return text(
+      [
+        `${updated ? `Proposal #${p.id} for ${what} updated${p.isNew ? ' (still a new file)' : ''}.` : `${p.isNew ? 'New file' : 'Change'} for ${what} saved as proposal #${p.id}.`} It is NOT applied: the user reviews it as a diff in JSA (MCP panel → proposals) and applies or rejects it.`,
+        'Do not restart the script and do not assume the change exists. Tell the user a proposal is waiting. A further write_script/edit_script/write_card/edit_card for the same file updates this proposal (edit_* builds on the proposed text). read_script shows the proposed text and, later, whether it was applied or rejected.',
+        ...extra,
+      ].join('\n')
+    );
+  };
+
+  const typeIssueLines = (issues: CheckIssue[], name: string): string[] =>
+    issues.length
+      ? [
+          `Type warnings (${issues.length}):\n${formatIssues(issues)}\nFix every one that points to a real mistake with a further call for the same file before you report it as done.`,
+        ]
+      : name.endsWith('.ts')
+        ? ['Type check: no problems found.']
+        : [];
+
   const NO_COMMIT = 'git: nothing to commit';
 
   /**
@@ -127,10 +177,10 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
   const runningNote = (filename: string): string =>
     workerManager.workers.has(filename)
       ? `\n"${filename}" is running with the previous version — call restart_script to apply the change.`
-      : '';
+      : `\n"${filename}" is not running: writing a script does not start it. Start it with start_script or ask the user to.`;
 
   /** Shared by write_script and edit_script: checks, snapshot, atomic write, commit, warnings. */
-  const writeScriptCore = async (args: Record<string, unknown>): Promise<McpToolResult> => {
+  const writeScriptCore = async (args: Record<string, unknown>, direct = false): Promise<McpToolResult> => {
     const filename = String(args.filename ?? '');
     let content = String(args.content ?? '');
     if (!isValidScriptName(filename)) {
@@ -147,6 +197,12 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
     const existing = resolveScript(deps, filename);
     let fullPath: string;
     let isLibrary: boolean;
+    if (existing && existing.isLibrary && !/^libraries[/\\]/.test(filename) && args.kind !== 'library') {
+      // A bare name only falls back to libraries/ for lookups; a write must not replace a library by accident.
+      return fail(
+        `"${filename}" is a library, not a script. To change the library write "libraries/${filename}" (or pass kind "library"); to create a script pick another name.`
+      );
+    }
     if (existing) {
       fullPath = existing.fullPath;
       isLibrary = existing.isLibrary;
@@ -182,14 +238,38 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
 
     // Keep the existing card: read_script strips the Base64 block, so the new source has none.
     let previous: string | null = null;
-    if (existing) {
-      previous = fs.readFileSync(fullPath, 'utf8');
+    if (existing) previous = fs.readFileSync(fullPath, 'utf8');
+    const masked = maskedWriteBack(previous, content);
+    if (masked) return fail(masked);
+
+    if (!direct && deps.isProposeMode()) {
+      const updating = !!deps.proposals.findOpen('script', isLibrary ? `libraries/${name}` : name);
+      const proposal = deps.proposals.propose({
+        kind: 'script',
+        filename: isLibrary ? `libraries/${name}` : name,
+        card: null,
+        isNew: !existing,
+        args: { ...args },
+        content,
+        baseHash: previous === null ? null : hashText(previous),
+        message: commitSubject(
+          args.message,
+          describeChange(name, previous === null ? null : previous.replace(CARD_BLOCK, ''), content)
+        ),
+        warnings: check.typeIssues.length ? formatIssues(check.typeIssues).split('\n') : [],
+      });
+      return proposalReply(proposal, typeIssueLines(check.typeIssues, name), updating);
+    }
+
+    if (previous !== null) {
       const card = CARD_BLOCK.exec(previous);
       if (card) content = `${content.trimEnd()}\n\n${card[0]}\n`;
     }
 
-    const verb = existing ? 'update' : 'create';
-    const commitMessage = commitSubject(args.message, `${verb} ${name}`);
+    const commitMessage = commitSubject(
+      args.message,
+      describeChange(name, previous === null ? null : previous.replace(CARD_BLOCK, ''), content.replace(CARD_BLOCK, ''))
+    );
     const notes: string[] = [];
     if (existing) {
       const snap = await snapshotNote(fullPath, `mcp: snapshot before changing ${name}`);
@@ -206,11 +286,17 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
     if (previous !== null && previous === content) lines.push('The content is identical to the previous version.');
     if (check.typeIssues.length) {
       lines.push(
-        `Type warnings (${check.typeIssues.length}) — the file was written anyway. Fix every warning that points to a real mistake with another write_script call before you report the script as done, and tell the user about any you leave on purpose:\n${formatIssues(check.typeIssues)}\n` +
+        `Type warnings (${check.typeIssues.length}) — the file was written anyway. Fix every warning that points to a real mistake with another write_script or edit_script call before you report the script as done, and tell the user about any you leave on purpose:\n${formatIssues(check.typeIssues)}\n` +
           'If a warning is about the payload of ha.call(), the typed payload of every service is in get_api_reference topic "services" (search "domain.service", e.g. "media_player.play_media").'
       );
     } else if (name.endsWith('.ts')) {
       lines.push('Type check: no problems found.');
+    }
+    // Scripts run as CommonJS: a top-level await is TS1309 (TS1378 with an older target)
+    if (check.typeIssues.some((i) => i.code === 'TS1309' || i.code === 'TS1378')) {
+      lines.push(
+        'Hint: scripts are CommonJS, so top-level await does not work. Wrap the awaiting code in an async function and call it, e.g. (async () => { await ha.frontend.installCard(); })().'
+      );
     }
     const credentialHits = maskSecrets(content.replace(CARD_BLOCK, '')).masked;
     if (credentialHits) {
@@ -222,7 +308,7 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
     }
     lines.push(notes.join('; '));
     lines.push(
-      'If this change involved decisions, device quirks or open points that the source does not show, record them with save_script_notes (if available).'
+      'If this change involved decisions, device quirks or open points that the source does not show, record them with save_script_notes.'
     );
     const text_ = lines.join('\n') + runningNote(name);
     return text(text_ + (isLibrary ? '\nScripts that @include this library need a restart to pick it up.' : ''));
@@ -251,12 +337,18 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
   });
 
   /** Shared by write_card and edit_card. */
-  const writeCardCore = async (args: Record<string, unknown>): Promise<McpToolResult> => {
+  const writeCardCore = async (args: Record<string, unknown>, direct = false): Promise<McpToolResult> => {
     const filename = String(args.filename ?? '');
     const source = String(args.source ?? '');
     const found = resolveScript(deps, filename);
     if (!found)
-      return fail(missingScriptMessage(filename, `No script named "${filename}". Create it with write_script first.`));
+      return fail(
+        missingScriptMessage(
+          filename,
+          `No script named "${filename}". Create it with write_script first.`,
+          deps.proposals
+        )
+      );
     if (found.isLibrary) return fail('Libraries cannot have a card.');
     if (!source.trim()) return fail('The card source is empty.');
     if (source.includes('__JSA_CARD') || source.length > MAX_SOURCE_CHARS) {
@@ -277,6 +369,28 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
       );
     }
 
+    const current = cardManager.getCardSource(found.fullPath, isMain ? undefined : card);
+    const has = current !== null && current !== undefined;
+    const maskedCard = maskedWriteBack(has ? current : null, source);
+    if (maskedCard) return fail(maskedCard);
+    const cardSubject = commitSubject(args.message, describeChange(`card of ${name}`, has ? current : null, source));
+
+    if (!direct && deps.isProposeMode()) {
+      const updating = !!deps.proposals.findOpen('card', name, isMain ? null : (card as string));
+      const proposal = deps.proposals.propose({
+        kind: 'card',
+        filename: name,
+        card: isMain ? null : (card as string),
+        isNew: !has,
+        args: { ...args },
+        content: source,
+        baseHash: has ? hashText(current) : null,
+        message: cardSubject,
+        warnings: [],
+      });
+      return proposalReply(proposal, [], updating);
+    }
+
     const notes: string[] = [];
     const snap = await snapshotNote(found.fullPath, `mcp: snapshot before changing card of ${name}`);
     if (snap) notes.push(snap);
@@ -284,7 +398,7 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
     // An old embedded block moves out of the script with the first card save (the card file wins anyway).
     const script = fs.readFileSync(found.fullPath, 'utf8');
     if (isMain && hasBlock(script)) writeAtomic(found.fullPath, `${stripBlocks(script).trimEnd()}\n`);
-    notes.push(await commitFile(found.fullPath, commitSubject(args.message, `update card of ${name}`)));
+    notes.push(await commitFile(found.fullPath, cardSubject));
     deps.notifyStatusUpdate();
     deps.notifyContentChanged(name);
 
@@ -299,7 +413,7 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
     else if (meta.card === 'dev')
       lines.push('The header says "@card dev": the card is preview-only until you switch it to plain "@card".');
     lines.push(notes.join('; '));
-    lines.push(CARD_RELOAD_HINT);
+    if (meta.card !== 'dev') lines.push(CARD_RELOAD_HINT);
     return text(lines.join('\n') + runningNote(name));
   };
 
@@ -364,15 +478,34 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
         const filename = String(args.filename ?? '');
         const found = resolveScript(deps, filename);
         if (!found) {
+          // A file that exists only as a proposal can still be edited: the edits build on the proposed text.
+          const pendingNew =
+            deps.isProposeMode() && isValidScriptName(filename)
+              ? deps.proposals.findOpen('script', filename)
+              : undefined;
+          if (pendingNew) {
+            const edited = applyEdits(pendingNew.content, args.edits as TextEdit[]);
+            if (!edited.ok) return fail(`Not changed — ${edited.error}`);
+            const proposed = await writeScriptCore({ ...pendingNew.args, content: edited.text, message: args.message });
+            return withEditNote(proposed, edited);
+          }
           return fail(
             missingScriptMessage(
               filename,
-              `No script or library named "${filename}". Use write_script to create it, or list_scripts to see the files.`
+              `No script or library named "${filename}". Use write_script to create it, or list_scripts to see the files.`,
+              deps.proposals
             )
           );
         }
         // An old embedded card block is not part of the text being edited; writeScriptCore keeps it.
-        const current = fs.readFileSync(found.fullPath, 'utf8').replace(CARD_BLOCK, '');
+        // A pending proposal is the newest state the assistant knows (read_script shows it), so edits build on it.
+        const pending = deps.isProposeMode()
+          ? deps.proposals.findOpen(
+              'script',
+              found.isLibrary ? `libraries/${path.basename(found.fullPath)}` : path.basename(found.fullPath)
+            )
+          : undefined;
+        const current = pending ? pending.content : fs.readFileSync(found.fullPath, 'utf8').replace(CARD_BLOCK, '');
         const result = applyEdits(current, args.edits as TextEdit[]);
         if (!result.ok) return fail(`Not changed — ${result.error}`);
         const written = await writeScriptCore({
@@ -404,7 +537,11 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
         const found = resolveScript(deps, filename);
         if (!found) {
           return fail(
-            missingScriptMessage(filename, `No script named "${filename}". Use list_scripts to see the files.`)
+            missingScriptMessage(
+              filename,
+              `No script named "${filename}". Use list_scripts to see the files.`,
+              deps.proposals
+            )
           );
         }
         if (found.isLibrary) return fail('Libraries cannot have a card.');
@@ -417,7 +554,10 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
               : `The script name "${base}" cannot have card files (lowercase letters, digits and underscores only). Rename the script first.`
           );
         }
-        const current = cardManager.getCardSource(found.fullPath, card);
+        const pendingCard = deps.isProposeMode()
+          ? deps.proposals.findOpen('card', path.basename(found.fullPath), card ?? null)
+          : undefined;
+        const current = pendingCard ? pendingCard.content : cardManager.getCardSource(found.fullPath, card);
         if (current === null || current === undefined) {
           return fail(
             `"${filename}" has no ${card ? `card "${card}"` : 'card'} yet. Create it with write_card first (list_scripts shows the existing cards).`
@@ -455,7 +595,8 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
         const content = String(args.content ?? '');
         const replace = args.mode === 'replace';
         const found = resolveScript(deps, filename);
-        if (!found) return fail(missingScriptMessage(filename, `No script or library named "${filename}".`));
+        if (!found)
+          return fail(missingScriptMessage(filename, `No script or library named "${filename}".`, deps.proposals));
         if (!replace && !content.trim()) return fail('The note is empty.');
         if (maskSecrets(content).masked) {
           return fail('Not saved — the text contains values that look like credentials. Remove them and save again.');
@@ -490,9 +631,15 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
     inputSchema: { filename: z.string().describe('File name as shown by list_scripts') },
     handler: (args) =>
       serialized(async () => {
+        if (deps.isProposeMode()) {
+          return fail(
+            'delete_script is not available at the access level "Propose": nothing is changed without the user applying it. Tell the user which script should be deleted and let them do it in the UI.'
+          );
+        }
         const filename = String(args.filename ?? '');
         const found = resolveScript(deps, filename);
-        if (!found) return fail(missingScriptMessage(filename, `No script or library named "${filename}".`));
+        if (!found)
+          return fail(missingScriptMessage(filename, `No script or library named "${filename}".`, deps.proposals));
         const name = path.basename(found.fullPath);
         const displayName = (ScriptHeaderParser.parse(found.fullPath) as { name?: string | null }).name || name;
 
@@ -514,4 +661,58 @@ export function registerWriteTools(protocol: McpProtocol, deps: McpWriteToolDeps
         );
       }),
   });
+
+  /** True when the file (or card) is no longer what the proposal was made against. */
+  const isStale = (p: Proposal): boolean => {
+    const found = resolveScript(deps, p.filename);
+    let currentHash: string | null = null;
+    if (found) {
+      const text_ =
+        p.kind === 'script'
+          ? fs.readFileSync(found.fullPath, 'utf8')
+          : cardManager.getCardSource(found.fullPath, p.card ?? undefined);
+      currentHash = text_ === null || text_ === undefined ? null : hashText(text_);
+    }
+    return currentHash !== p.baseHash;
+  };
+
+  const applyProposal = (id: number): Promise<{ ok: boolean; message: string }> =>
+    serialized(async () => {
+      const p = deps.proposals.get(id);
+      if (!p)
+        return {
+          ok: false,
+          message: 'No such proposal (proposals are kept in memory only and expire after 24 hours).',
+        };
+      if (p.status !== 'open') return { ok: false, message: `Proposal #${id} is already ${p.status}.` };
+
+      // Stale check: the proposal was made against one version of the file.
+      if (isStale(p)) {
+        deps.proposals.close(id, 'stale');
+        return {
+          ok: false,
+          message:
+            'The file changed after this proposal was made, so it was not applied. Ask the assistant to make the change again.',
+        };
+      }
+
+      const result = await (p.kind === 'script' ? writeScriptCore(p.args, true) : writeCardCore(p.args, true));
+      if (result.isError) return { ok: false, message: String(result.content) };
+      deps.proposals.close(id, 'applied');
+      return { ok: true, message: String(result.content) };
+    });
+
+  const proposalBefore = (p: Proposal): string => {
+    const found = resolveScript(deps, p.filename);
+    if (!found) return '';
+    if (p.kind === 'script') return fs.readFileSync(found.fullPath, 'utf8').replace(CARD_BLOCK, '');
+    return cardManager.getCardSource(found.fullPath, p.card ?? undefined) ?? '';
+  };
+
+  const proposalInfo = (p: Proposal): { stale: boolean; change: string } => {
+    const label = p.kind === 'card' ? `card of ${p.filename}` : p.filename;
+    return { stale: isStale(p), change: describeChange(label, p.isNew ? null : proposalBefore(p), p.content) };
+  };
+
+  return { applyProposal, proposalBefore, proposalInfo };
 }

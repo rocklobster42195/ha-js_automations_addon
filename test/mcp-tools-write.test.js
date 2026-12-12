@@ -15,6 +15,7 @@ const GitManager = require('../js_automations/core/git-manager.js');
 const { McpProtocol } = require('../js_automations/core/mcp-protocol.js');
 const { McpActivityLog } = require('../js_automations/core/mcp-activity-log.js');
 const { registerWriteTools } = require('../js_automations/core/mcp-tools-write.js');
+const { McpProposalStore } = require('../js_automations/core/mcp-proposals.js');
 const cardFiles = require('../js_automations/core/card-files.js');
 
 const CARD_SRC = 'class DemoCard extends HTMLElement {}\ncustomElements.define("demo-card", DemoCard);';
@@ -94,6 +95,8 @@ function setup(t) {
     typesDir: path.join(__dirname, '../js_automations/core/types'),
     notifyStatusUpdate: () => events.push('status'),
     notifyContentChanged: (f) => events.push(`changed:${f}`),
+    proposals: new McpProposalStore(),
+    isProposeMode: () => settings.mcp.access_level === 'propose',
   });
   manager.init();
   t.after(() => {
@@ -127,6 +130,8 @@ test('write tools check, write, commit and delete safely', async (t) => {
     assert.match(description, /const CONFIG/);
     assert.match(description, /ONE ha.persistent object per script/);
     assert.match(description, /credentials never go into the source/);
+    const hint = tools.find((t) => t.name === 'write_script').inputSchema.properties.message.description;
+    assert.match(hint, /ALWAYS pass this: one line saying WHAT changed and WHY/);
   });
 
   await t.test('maintainer mode never puts instructions into the write result', async () => {
@@ -160,7 +165,7 @@ test('write tools check, write, commit and delete safely', async (t) => {
     const r = await call('write_script', { filename: 'demo.ts', content: `/** @name Demo */\nha.log('from ai');\n` });
     assert.match(r.text, /Updated script "demo\.ts"/);
     const log = subjects();
-    assert.equal(log[0], 'mcp: update demo.ts');
+    assert.equal(log[0], 'mcp: update demo.ts: +1/-2 lines', 'without a message the subject summarizes the change');
     assert.equal(log[1], 'mcp: snapshot before changing demo.ts');
     assert.match(git('show', 'HEAD~1:demo.ts'), /typed by the user/);
   });
@@ -429,6 +434,23 @@ test('write tools check, write, commit and delete safely', async (t) => {
     workers.clear();
   });
 
+  await t.test('a script that is not running is told that writing does not start it', async () => {
+    workers.clear();
+    const r = await call('write_script', { filename: 'idle.ts', content: `/** @name Idle */\nha.log('x');\n` });
+    assert.match(r.text, /"idle.ts" is not running: writing a script does not start it/);
+    await call('delete_script', { filename: 'idle.ts' });
+  });
+
+  await t.test('a top-level await gets a hint to wrap it in an async function', async () => {
+    const r = await call('write_script', {
+      filename: 'awaiting.ts',
+      content: `/** @name Awaiting */\nawait ha.frontend.installCard();\n`,
+    });
+    assert.match(r.text, /TS1309/);
+    assert.match(r.text, /scripts are CommonJS, so top-level await does not work/);
+    await call('delete_script', { filename: 'awaiting.ts' });
+  });
+
   await t.test('notes are saved, kept out of Git on their own and committed with the script', async () => {
     const before = subjects();
     const saved = await call('save_script_notes', { filename: 'typed.ts', content: '# Typed\n- quirk A' });
@@ -483,5 +505,39 @@ test('write tools check, write, commit and delete safely', async (t) => {
     const lib = await call('delete_script', { filename: 'libraries/helpers.ts' });
     assert.doesNotMatch(lib.text, /Store entries/, 'libraries own no store entries');
     assert.ok(!calls.some((c) => c[0] === 'removeCard'), 'libraries have no card');
+  });
+
+  await t.test('write_script refuses text that writes masked credentials back', async () => {
+    const real = `/**
+ * @name Masked
+ */
+const apiKey = 'abcd1234efgh5678';
+ha.log(apiKey);
+`;
+    assert.equal((await call('write_script', { filename: 'masked.ts', content: real })).isError, false);
+    const masked = real.replace('abcd1234efgh5678', '***');
+    const r = await call('write_script', { filename: 'masked.ts', content: masked });
+    assert.equal(r.isError, true);
+    assert.match(r.text, /masked as '\*\*\*'/);
+    assert.match(readFileSync(file('masked.ts'), 'utf8'), /abcd1234efgh5678/, 'the real value is untouched');
+    await call('delete_script', { filename: 'masked.ts' });
+  });
+
+  await t.test('a bare name never overwrites a library by accident', async () => {
+    const lib = await call('write_script', {
+      filename: 'libraries/shared.ts',
+      content: `export const a = 1;
+`,
+    });
+    assert.equal(lib.isError, false, lib.text);
+    const r = await call('write_script', {
+      filename: 'shared.ts',
+      content: `ha.log('x');
+`,
+    });
+    assert.equal(r.isError, true);
+    assert.match(r.text, /is a library, not a script/);
+    assert.match(readFileSync(path.join(librariesDir, 'shared.ts'), 'utf8'), /export const a = 1/);
+    await call('delete_script', { filename: 'libraries/shared.ts' });
   });
 });

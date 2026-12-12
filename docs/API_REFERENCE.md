@@ -204,8 +204,8 @@ async function startMovieMode() {
   // Wait until all lights are off AND the TV is on
   await ha.waitUntil(
     () => {
-      const lightsOff = ha.getStateValue('group.living_room_lights') === 'off';
-      const tvOn = ha.getStateValue('media_player.tv') === 'playing';
+      const lightsOff = ha.getStateValue('group.living_room_lights') === false; // 'off' is converted to false
+      const tvOn = ha.getStateValue('media_player.tv') === 'playing'; // other strings stay strings
       return lightsOff && tvOn;
     },
     { timeout: 45000 }
@@ -272,7 +272,7 @@ ha.update('sensor.energy_total', { icon: 'mdi:flash-alert' });
 ha.unregister('sensor.energy_total');
 ```
 
-By default, an entity goes `unavailable` the instant its script stops. Pass `stale_ok: true` in `ha.register()` to keep it available (showing its last value) across script stop/restart — tied only to the addon's global status instead of the per-script one. See the [README](README.md#staying-available-while-stopped) for details.
+By default, an entity goes `unavailable` the instant its script stops. Pass `stale_ok: true` in `ha.register()` to keep it available (showing its last value) across script stop/restart — tied only to the addon's global status instead of the per-script one. See the [Native Entities guide](https://github.com/rocklobster42195/ha-js_automations_addon/blob/main/docs/guide/native-entities.md#staying-available-while-stopped) for details.
 
 ### 9. Calling Services (`ha.call`)
 
@@ -493,7 +493,7 @@ ha.store.delete('temp_variable');
 
 #### Secrets (credentials, tokens)
 
-Pass `true` as the third argument to store a value as a **secret**. Secrets are encrypted on disk, masked in the Store Explorer, and never included in backups in readable form.
+Pass `true` as the third argument to store a value as a **secret**. Secrets are masked in the Store Explorer and can be encrypted on disk (**Settings → Danger Zone → Encrypt ha.store Secrets**, off by default; the key stays in the add-on's private data and is not part of backups).
 
 ```javascript
 // Only this script can read it (default)
@@ -760,6 +760,8 @@ ha.log(full[0]?.attributes?.current_temperature);
 | `end`             | `Date`    | now          | End of the window                    |
 | `minimalResponse` | `boolean` | `true`       | Only return `state` + `last_changed` |
 | `noAttributes`    | `boolean` | `false`      | Omit attributes entirely             |
+
+Every entry has `state`, `last_changed` (when the state last changed) and `last_updated` (time of the record). They differ when only an attribute changed, e.g. a new setpoint while the state stays `heat`.
 
 > **Note:** Requires the HA recorder integration. Long windows may return large datasets.
 
@@ -1154,13 +1156,17 @@ ha.action('set-team', async ({ teamId }) => {
 });
 ```
 
-> **Note:** `ha.action` handlers only exist while the script is running. If the script is stopped, calls to `__jsa__.callAction()` will time out after 10 seconds.
+> **Note:** `ha.action` handlers only exist while the script is running. If the script is stopped, calls to `__jsa__.callAction()` will time out after 20 seconds.
+
+> **Users without admin rights:** Home Assistant lets only admins use the event bus that `__jsa__.callAction()` normally uses. On dashboards of other users (for example a wall tablet signed in as a normal user) the card switches by itself to the hidden `text.jsa_card_action` entity and reads the answer from `sensor.jsa_card_action_result`. Nothing changes in your script or card. This needs MQTT and the setting **Settings → MQTT → Card actions for non-admin users** (on by default; switch it off if only admins should trigger card actions). Answers larger than about 12 KB come back as an error, and a call gives up after 15 seconds.
 
 ---
 
 ## Frontend / Card Assets (`ha.frontend`)
 
 ### `ha.frontend.installCard(options?)`
+
+> Scripts are CommonJS: `await` only works inside an `async` function, not at the top level of the file (TS1309). Wrap the call: `(async () => { await ha.frontend.installCard(); })();`
 
 Installs the script's main card (the file `cards/<script>-card.js`; old scripts may still carry it as an embedded `__JSA_CARD__` block) to `config/www/jsa-cards/` and registers it as a Lovelace resource. Skips the write if the card source hash is unchanged. In `@card dev` mode, the file write and Lovelace registration are skipped — the preview panel receives the live card source instead.
 
@@ -1569,21 +1575,21 @@ ha.onStop(() => stop());
 
 ## Script Header Tags
 
-A script's metadata lives in the first `/** ... */` block of the file, one tag per line. For how headers fit into a well-formed script (structure, conventions, cards), see [Authoring Scripts](./guide/authoring.md).
+A script's metadata lives in the first `/** ... */` block of the file, one tag per line. For how headers fit into a well-formed script (structure, conventions, cards), see [Authoring Scripts](https://github.com/rocklobster42195/ha-js_automations_addon/blob/main/docs/guide/authoring.md).
 
-| Tag            | Value                                                             | Purpose                                                                                                            |
-| -------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `@name`        | text                                                              | Display name in the sidebar (falls back to the file name)                                                          |
-| `@icon`        | `mdi:...`                                                         | Sidebar icon (default `mdi:script-text`)                                                                           |
-| `@description` | text                                                              | Short description; also the card's name in Lovelace's "Add Card" picker                                            |
-| `@label`       | text                                                              | Groups scripts in the sidebar; inherits icon/color from a matching HA Label                                        |
-| `@area`        | HA area id                                                        | Area of the entities this script registers/exposes                                                                 |
-| `@loglevel`    | `debug` \| `info` \| `warn` \| `error`                            | Minimum log level (default `info`)                                                                                 |
-| `@npm`         | package names (comma/space separated)                             | npm packages installed automatically                                                                               |
-| `@include`     | library file names (comma/space separated)                        | Shared global libraries made available to the script                                                               |
-| `@expose`      | `switch` (default) \| `button`                                    | Exposes the script itself as an entity (`switch`: on while running; `button`: press (re)starts it)                 |
-| `@permission`  | `network`, `fs:read`, `fs:write`, `fs`, `exec`, `webhook`, `mqtt` | Declares capabilities (see [Capability & Permission System](#capability--permission-system))                       |
-| `@card`        | _(none)_ \| `dev`                                                 | Marks the file as a Script Pack with a Lovelace card; `dev` = preview only ([Script Packs](./guide/card-packs.md)) |
+| Tag            | Value                                                             | Purpose                                                                                                                                                                                     |
+| -------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@name`        | text                                                              | Display name in the sidebar (falls back to the file name)                                                                                                                                   |
+| `@icon`        | `mdi:...`                                                         | Sidebar icon (default `mdi:script-text`)                                                                                                                                                    |
+| `@description` | text                                                              | Short description; also the card's name in Lovelace's "Add Card" picker                                                                                                                     |
+| `@label`       | text                                                              | Groups scripts in the sidebar; inherits icon/color from a matching HA Label                                                                                                                 |
+| `@area`        | HA area id                                                        | Area of the entities this script registers/exposes                                                                                                                                          |
+| `@loglevel`    | `debug` \| `info` \| `warn` \| `error`                            | Minimum log level (default `info`)                                                                                                                                                          |
+| `@npm`         | package names (comma/space separated)                             | npm packages installed automatically                                                                                                                                                        |
+| `@include`     | library file names (comma/space separated)                        | Shared global libraries made available to the script                                                                                                                                        |
+| `@expose`      | `switch` (default) \| `button`                                    | Exposes the script itself as an entity (`switch`: on while running; `button`: press (re)starts it)                                                                                          |
+| `@permission`  | `network`, `fs:read`, `fs:write`, `fs`, `exec`, `webhook`, `mqtt` | Declares capabilities (see [Capability & Permission System](#capability--permission-system))                                                                                                |
+| `@card`        | _(none)_ \| `dev`                                                 | Marks the file as a Script Pack with a Lovelace card; `dev` = preview only ([Script Packs](https://github.com/rocklobster42195/ha-js_automations_addon/blob/main/docs/guide/card-packs.md)) |
 
 ---
 

@@ -49,12 +49,16 @@ export interface McpResourceDefinition {
   read: () => string;
 }
 
+const CONNECT_NOTE_INTERVAL_MS = 10 * 60 * 1000;
+const MAX_REMEMBERED_CLIENTS = 50;
+
 // Sent to every client on initialize: the few things a model must know before touching JSA.
 const SERVER_INSTRUCTIONS = [
   'JS Automations (JSA) runs JavaScript/TypeScript automation scripts for Home Assistant.',
   'Before writing or changing a script, call get_api_reference with topic "authoring" and follow it: scripts have a JSDoc header,',
   'a typed config block and native entities via ha.register(). Use list_scripts and read_script to see existing conventions,',
   'write_script to save (it is syntax-checked and committed to Git), then restart_script and get_script_errors / get_logs to verify.',
+  'Always pass a meaningful `message` to write_script, edit_script, write_card and edit_card: one line saying what changed and why; it becomes the Git commit the user reads later.',
   'Never put credentials into script source: keep them in the store (an empty field of the persisted ha.persistent() config, or an ha.store secret),',
   'warn while they are empty and tell the user where to fill them in.',
   STORE_POLICY,
@@ -92,6 +96,8 @@ export class McpProtocol {
   private _tools = new Map<string, McpToolDefinition>();
   private _prompts = new Map<string, McpPromptDefinition>();
   private _resources = new Map<string, McpResourceDefinition>();
+  /** client name + address -> when its connection was last noted (see _logConnection). */
+  private _recentClients = new Map<string, number>();
 
   constructor(
     private readonly _settingsManager: SettingsManagerLike,
@@ -192,14 +198,39 @@ export class McpProtocol {
     await transport.handleRequest(req, res, req.body);
   }
 
-  /** Notes new client connections in the system log, so "does my AI client reach JSA at all?" can be answered. */
+  /**
+   * Notes new client connections in the MCP activity view (not the system log, where one line per
+   * connection drowned everything else), so "does my AI client reach JSA at all?" can still be answered.
+   * The same client from the same address is noted only once per CONNECT_NOTE_INTERVAL_MS, so a client that
+   * opens a session per request does not push the real tool calls out of the activity buffer.
+   */
   private _logConnection(body: unknown, ip: string): void {
     for (const message of Array.isArray(body) ? body : [body]) {
       if (!message || typeof message !== 'object' || (message as { method?: string }).method !== 'initialize') continue;
       const info = (message as { params?: { clientInfo?: { name?: unknown; version?: unknown } } }).params?.clientInfo;
       const name = typeof info?.name === 'string' ? info.name.slice(0, 60) : 'unknown client';
       const version = typeof info?.version === 'string' ? ` ${info.version.slice(0, 20)}` : '';
-      this._logManager.add('info', 'System', `[MCP] Client connected: ${name}${version} from ${ip}`);
+
+      const key = `${name}|${ip}`;
+      const now = Date.now();
+      const last = this._recentClients.get(key);
+      if (last !== undefined && now - last < CONNECT_NOTE_INTERVAL_MS) continue;
+      this._recentClients.delete(key);
+      this._recentClients.set(key, now);
+      if (this._recentClients.size > MAX_REMEMBERED_CLIENTS) {
+        this._recentClients.delete(this._recentClients.keys().next().value as string);
+      }
+
+      this._activity.add({
+        ts: now,
+        tool: 'connect',
+        target: null,
+        ip,
+        ok: true,
+        error: null,
+        detail: `Client connected: ${name}${version}`,
+        durationMs: 0,
+      });
     }
   }
 

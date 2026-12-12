@@ -20,6 +20,11 @@ function setup(t) {
   const librariesDir = path.join(scriptsDir, 'libraries');
   mkdirSync(librariesDir, { recursive: true });
   writeFileSync(path.join(scriptsDir, 'job.js'), `/**\n * @name Job\n * @npm axios, lodash\n */\nha.log('x');\n`);
+  writeFileSync(
+    path.join(scriptsDir, 'typed.ts'),
+    `ha.log('typed');
+`
+  );
   writeFileSync(path.join(scriptsDir, 'plain.js'), `ha.log('plain');\n`);
   writeFileSync(path.join(scriptsDir, 'blocked.js'), `ha.log('blocked');\n`);
   writeFileSync(path.join(librariesDir, 'lib.js'), `exports.x = 1;\n`);
@@ -78,6 +83,10 @@ function setup(t) {
     scriptsDir,
     librariesDir,
     notifyStatusUpdate: () => statusUpdates++,
+    proposals: { findOpen: (kind, name) => (kind === 'script' && name === 'pending.ts' ? { id: 7 } : undefined) },
+    ensureCompiled: async (fullPath) => {
+      calls.push(['compile', path.basename(fullPath)]);
+    },
     settleMs: 0,
   });
   manager.init();
@@ -124,6 +133,18 @@ test('control tools start, stop and restart scripts and call services', async (t
     assert.match((await call('start_script', { filename: 'job.js' })).text, /already running/);
   });
 
+  await t.test('start_script compiles a TypeScript file first (the watcher only does it after 500 ms)', async () => {
+    const r = await call('start_script', { filename: 'typed.ts' });
+    assert.equal(r.isError, false);
+    assert.deepEqual(calls.splice(0), [
+      ['compile', 'typed.ts'],
+      ['start', 'typed.ts'],
+      ['saved', 'typed.ts'],
+    ]);
+    await call('stop_script', { filename: 'typed.ts' });
+    calls.splice(0);
+  });
+
   await t.test('restart_script stops then starts', async () => {
     const r = await call('restart_script', { filename: 'job.js' });
     assert.match(r.text, /"job\.js" is running/);
@@ -148,6 +169,15 @@ test('control tools start, stop and restart scripts and call services', async (t
     const r = await call('start_script', { filename: 'blocked.js' });
     assert.equal(r.isError, true);
     assert.match(r.text, /restart protection is active/);
+  });
+
+  await t.test('a script that is only proposed is reported as such, not as missing', async () => {
+    for (const tool of ['start_script', 'restart_script', 'stop_script']) {
+      const r = await call(tool, { filename: 'pending.ts' });
+      assert.equal(r.isError, true, tool);
+      assert.ok(r.text.includes('open proposal (#7)') && r.text.includes('not been applied yet'), tool);
+    }
+    assert.match((await call('start_script', { filename: 'nothing.ts' })).text, /No script named/);
   });
 
   await t.test('libraries, unknown names and path tricks are refused', async () => {

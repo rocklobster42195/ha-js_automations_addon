@@ -1,5 +1,9 @@
 <!-- NEXT -->
 
+---
+
+## [3.2.0] - 2026-12-06
+
 feat: MCP server for AI assistants, script notes, cards as files, several cards per script and cards that stay visible in edit mode
 
 ### With A Little Help From My Friends
@@ -10,7 +14,7 @@ Let an AI assistant work with your scripts. JS Automations is now an MCP server:
 
 - New server on port **3002** (separate from the webhook port), switched on under **Settings → MCP Server**; access token with show / copy / create-new, optional IP allowlist and reverse-proxy settings
 - **One-click install for Claude Desktop**: download a `.mcpb` extension with endpoint and token filled in, or copy a ready config. Works with other MCP clients too (Streamable HTTP + bearer token)
-- 21 tools behind three **access levels** (read, read + control, read + control + write); `get_store`, `call_service`, `run_snippet` and `delete_script` have their own switches. Writing and those four are **off by default**; "Custom" offers a switch per tool
+- 21 tools behind four **access levels** (read, read + control, read + control + **propose**, read + control + write); `get_store`, `call_service`, `run_snippet` and `delete_script` have their own switches. Writing and those four are **off by default**; "Custom" offers a switch per tool
 - **Safe writes**: every change is syntax-checked first and type-checked (warnings), saved atomically and committed to Git together with a snapshot of your previous state; nothing is restarted automatically
 - **Small changes instead of resending everything**: `edit_script` and `edit_card` change a few places by search and replace (the text must match exactly once, all edits apply or none). `read_script` returns only the script by default; `part`, `card` and `offset`/`limit` read a card or a slice. A commit message that is too long is cut instead of rejected
 - **Notes that survive a new chat**: `save_script_notes` / `get_script_notes` keep decisions, device quirks and open points per script (`notes/<script>.md`, committed with the script, removed with it). `list_scripts` marks scripts that have notes, the script list shows a notebook icon, and the prompt **Save notes for a script** writes them from the current chat
@@ -18,11 +22,15 @@ Let an AI assistant work with your scripts. JS Automations is now an MCP server:
 - Open editor tabs reload when an assistant changes the file (a card preview too); unsaved edits are kept, a lasting banner points out the conflict and saving asks before overwriting; a script an assistant deletes closes its tab
 - Credentials are masked in everything an assistant reads and in the MCP tab; `ha.store` secrets are never returned. Script source, log text and snippet output are marked as untrusted data. Assistants keep credentials out of script source: they are empty fields of the persisted config, with a warning and a persistent notification until the user fills them in. Assistants cannot create or change store entries (there is no write tool, on purpose): a script creates its own empty config on its first start, and `get_store` explains this when a key is missing
 - `get_api_reference` can search the documentation and return just the matching passages; the new topic `services` serves the typed Home Assistant services of your instance (for example the `media` payload of `media_player.play_media`)
-- Prompts **New JSA script**, **Plan a JSA script (interview)**, **Convert an ioBroker script** and **Save notes for a script**, plus the documentation as resources
+- **Propose instead of write**: with the level **Read + control + propose** the assistant cannot change anything by itself. `write_script`, `edit_script`, `write_card` and `edit_card` leave a **proposal** that you review and apply. A new file appears greyed out in a block **Proposals** at the top of the script list; a change to an existing script marks its row ("Change proposed"). Each has **Review** (opens the diff: red lines as it is now, green lines as proposed), **Apply** (asks first and shows what changes, optionally restarts a running script) and **Reject** (with a reason the assistant can read). One proposal per file; further edits build on it. A proposal that no longer fits because the file changed meanwhile is marked **outdated** at once and cannot be applied. Proposals live in memory only (at most 20, 24 hours); **Remove closed** in Settings → MCP Server tidies the overview. The assistant is told clearly when a file exists only as a proposal. See [Proposals](https://github.com/rocklobster42195/ha-js_automations_addon/blob/main/docs/guide/mcp.md#proposals-access-level-propose)
+- **Meaningful commit messages**: assistants are asked to say what changed and why in every write; when they do not, the commit gets a summary of the change (for example `mcp: update garage.ts: +4/-1 lines, touches CONFIG`) instead of just "update"
+- Prompts **New JSA script**, **Plan a JSA script (interview)**, **Convert an ioBroker script**, **Save notes for a script**, and new **Review a script**, **Explain a script**, **Diagnose a script** (starts with errors and logs) and **Convert a Home Assistant automation** (YAML or blueprint to a JSA script), plus the documentation as resources
+- `list_scripts` takes `search` and `compact` for installations with many scripts
 
 **Lovelace cards**
 
 - **Cards are their own files**: a script's card lives in `cards/<script>-card.js` instead of a Base64 block inside the script, so card edits make readable Git diffs and an assistant can read or change the card on its own. Downloading a script packs its cards into the usual single file; uploading, importing or duplicating unpacks them. Old scripts keep working and move their card out of the script the next time it is saved. Cards are committed with their script, follow a rename and are removed with the script (and come back with *From repo*)
+- **Card actions for users without admin rights**: Home Assistant lets only admins use the event bus behind `__jsa__.callAction()`, so buttons in JSA cards did nothing on a wall tablet signed in as a normal user. Cards now switch by themselves to a hidden MQTT text entity (`text.jsa_card_action`) and read the answer from a hidden sensor (`sensor.jsa_card_action_result`); longer payloads are sent in pieces, card errors still reach the script log. Nothing changes in scripts or cards. Needs MQTT; can be switched off under **Settings → MQTT → Card actions for non-admin users**
 - **Several cards per script**: `ha.frontend.installCard({ card: 'garmin-day-card', name, description, config })` installs a further card (`cards/<script>-<name>-card.js`) next to the main one. Each card gets its own file in `www`, its own Lovelace resource and its own hash, so changing one reloads only that card. The "Add Card" picker entry is created for you (with a live preview and sensible default texts), and an entry a card still adds by hand is not doubled
 - The editor's card tab has a **card selector** when a script has several cards; the live preview follows the selected card
 - **Cards that hide themselves stay visible while you edit the dashboard**: a card that shows nothing when there is nothing to show (a trash reminder without a pickup) used to vanish in Home Assistant's edit mode, so it could not be moved or edited, and its "Add Card" preview was empty. Now a dashed placeholder with the script's icon and name takes its place in edit mode and in the picker; nothing changes in normal operation. A card can define `static getPreview()` to show its own richer preview instead. Cards can ask `__jsa__.isEditing(this)` / `__jsa__.isPreview(this)`. Works in Masonry, Sections and Panel views and follows the edit mode without a reload
@@ -39,6 +47,9 @@ Let an AI assistant work with your scripts. JS Automations is now an MCP server:
 - New [MCP guide](https://github.com/rocklobster42195/ha-js_automations_addon/blob/main/docs/guide/mcp.md), **Authoring Scripts** guide (script structure, header tags, conventions, cards) and a header tag reference in the API Reference
 - New [migration guide](https://github.com/rocklobster42195/ha-js_automations_addon/blob/main/docs/guide/iobroker-migration.md) for moving ioBroker scripts to JS Automations (ID mapping, API translation table, worked example)
 - The card guide describes card files, several cards per script, sharing and Git
+- New [Troubleshooting & FAQ](https://github.com/rocklobster42195/ha-js_automations_addon/blob/main/docs/guide/troubleshooting.md) (MQTT, ports and conflicts, Nabu Casa, restart protection, Safe Mode, Stable vs. Beta) and [Security model](https://github.com/rocklobster42195/ha-js_automations_addon/blob/main/docs/guide/security.md) (what a script may do, `@permission` and its limits, secrets, webhooks, AI assistants)
+- README: a comparison with YAML automations, Node-RED and AppDaemon, and the features sorted by importance
+- Authoring guide: how to decide per value between an entity, the store and a constant in `CONFIG`
 
 **Developer tools (Expert Mode)**
 
@@ -53,9 +64,9 @@ Let an AI assistant work with your scripts. JS Automations is now an MCP server:
 
 **Fixes**
 
+- The note that Home Assistant may ignore a custom icon because of an entity's `device_class` is an info line now, not a warning: it appeared for every such entity on every start of a healthy script
 - Errors thrown inside an installed card are reported to the script's log again (the card's error handler never recognised its own script, so nothing was forwarded)
 - `@card dev` is honoured again by `ha.frontend.installCard()`: the card is no longer written to `www` and registered as a Lovelace resource while the script is still in preview mode
-- The card preview reloads after the card was changed from outside the editor
 - Duplicating a script keeps its `@card` and `@permission` tags; before, the copy lost them and its card was cleaned up as orphaned
 - **New script → From repo** can restore a script whose deletion was already committed; a failed restore shows the plain error message instead of escaped JSON
 - Editor: error and type tooltips show on hover again (they never appeared), and the editor icons (search, quick fixes) no longer show as hex codes
@@ -66,9 +77,10 @@ Let an AI assistant work with your scripts. JS Automations is now an MCP server:
 - Documentation: how a native entity receives commands from Home Assistant (`'ON'` / `'OFF'` through `ha.on()`), all `ha.on` filter operators with and without a threshold
 - Webhooks: `application/x-www-form-urlencoded` bodies (Ko-fi and others) arrive as an object in `req.body` (repeated keys as arrays); `req.rawBody` stays exact for signature checks. **Behaviour change:** a script that handled the form string itself (`new URLSearchParams(req.body)`, `req.body.split('&')`) should use `req.rawBody` instead. A JSON body sent with a form content type is still parsed as JSON
 - Scripts: `ha.update()`, `ha.register()`, `ha.call()`, `ha.fire()`, `ha.mqtt.publish()` and `ha.store.set()` accept data taken from `ha.persistent()`; before, such a value crashed the script with `DataCloneError: [object Array] could not be cloned`
+- Scripts: `ha.history.get()` with `minimalResponse: false` returns the attributes of each entry again (they were always missing), and every entry carries `last_updated`, the time it was recorded, next to `last_changed`, the time of the last state change: an entry where only an attribute changed (for example a new thermostat setpoint while the state stays `heat`) keeps the older `last_changed`. The `ha.history` helpers place entries on the timeline by `last_updated`
+- Scripts: a worker that ignores the stop request while it is being restarted is now force-killed after 2 seconds as intended; before, the old worker kept running without any entry in the script list (for example a script replaced and then deleted via MCP kept logging).
 - Editor: `.ts` scripts no longer show "Cannot find module 'crypto'" or "Cannot find name 'Buffer'" — compact typings for `process`, `Buffer`, `require` and the `crypto`, `path`, `os`, `util` and `events` modules are included (a real `@types/node` installed with `@npm` replaces them). A script that declared `process` itself (`declare const process`) can drop that line
-- MCP: obvious placeholders such as `YOUR_TOKEN_HERE` or `<your token>` no longer trigger the "looks like credentials" warning
-
+- After Home Assistant was restarted or unreachable for a moment, scripts kept working with outdated states: a change that happened while the connection was down (for example it got bright) never reached them, so rules such as "light off when it is no longer dark" stayed stuck until the script was restarted. Missed changes are now replayed to the scripts after reconnecting
 
 ---
 

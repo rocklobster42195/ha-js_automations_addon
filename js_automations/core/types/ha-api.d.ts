@@ -228,7 +228,10 @@ interface BackgroundErrorData {
 /** A single history entry — format returned by `ha.history.get()` and accepted by all computed helpers. */
 interface HAHistoryEntry {
   state: string;
+  /** When the state last changed (an attribute-only change leaves it untouched). */
   last_changed: string;
+  /** Time of this record, also set by attribute-only changes. Falls back to `last_changed` for external data. */
+  last_updated?: string;
   attributes?: Record<string, any>;
 }
 

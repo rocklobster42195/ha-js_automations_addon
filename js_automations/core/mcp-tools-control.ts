@@ -4,7 +4,7 @@
 import * as path from 'path';
 import { z } from 'zod';
 import type { McpProtocol, McpToolResult } from './mcp-protocol';
-import { missingScriptMessage, resolveScript, type ScriptDirs } from './mcp-script-files';
+import { missingScriptMessage, resolveScript, type OpenProposalLookup, type ScriptDirs } from './mcp-script-files';
 import { maskSecrets, maskWithNotice } from './mcp-secret-filter';
 import type { WorkerManagerInstance } from './script-list';
 import ScriptHeaderParser from './script-header-parser';
@@ -19,6 +19,13 @@ export interface McpControlToolDeps extends ScriptDirs {
   haConnector: HAConnector;
   /** Tells the UI the script list changed. */
   notifyStatusUpdate: () => void;
+  /** Proposals of the access level "propose": a script that is only proposed gets a clear error instead of "not found". */
+  proposals?: OpenProposalLookup;
+  /**
+   * Compiles a TypeScript file if its compiled copy is missing or older than the source. The file watcher only compiles
+   * 500 ms after a change, so a start right after write_script would otherwise find nothing in dist.
+   */
+  ensureCompiled?: (fullPath: string) => Promise<void>;
   /** How long to wait after a start before reporting the status, so an instant crash is visible. */
   settleMs?: number;
 }
@@ -52,7 +59,11 @@ export function registerControlTools(protocol: McpProtocol, deps: McpControlTool
     if (!found) {
       return {
         error: fail(
-          missingScriptMessage(filename, `No script named "${filename}". Use list_scripts to see the available files.`)
+          missingScriptMessage(
+            filename,
+            `No script named "${filename}". Use list_scripts to see the available files.`,
+            deps.proposals
+          )
         ),
       };
     }
@@ -68,6 +79,7 @@ export function registerControlTools(protocol: McpProtocol, deps: McpControlTool
   const startAndReport = async (fullPath: string, name: string): Promise<McpToolResult> => {
     const meta = ScriptHeaderParser.parse(fullPath) as { dependencies?: string[]; card?: boolean | string | null };
     if (meta.dependencies?.length) await depManager.install(meta.dependencies);
+    if (fullPath.endsWith('.ts')) await deps.ensureCompiled?.(fullPath);
     const started = workerManager.startScript(fullPath);
     if (started) stateManager.saveScriptStarted(name);
     if (settleMs) await sleep(settleMs);

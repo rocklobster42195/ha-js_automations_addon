@@ -7,7 +7,7 @@ You stay in control: the server is **off by default**, an **access level** limit
 ## Quick start (Claude Desktop)
 
 1. Open **Settings → MCP Server** and switch **MCP server** on.
-2. Click **Install for Claude Desktop**. This downloads a `.mcpb` file; double-click it and confirm in Claude Desktop. The endpoint and access token are already filled in.
+2. Click **Install for Claude Desktop**. This downloads a `.mcpb` file. In Claude Desktop open **Settings → Desktop app → Manage → Advanced settings → Install extension…**, pick the file and confirm (depending on the version, a double-click on the file works too). The endpoint and access token are already filled in.
 3. In Claude Desktop, ask something like _"List my JS Automations scripts"_.
 
 Claude Desktop must run on a computer that can reach the add-on (same network or VPN). Claude's web-based "Connectors" cannot reach a Home Assistant in your home network and are **not supported** — see [Limitations](#limitations).
@@ -44,7 +44,7 @@ Clients without header support can use the `mcp-remote` snippet from the panel. 
 
 What an assistant may do is set under **Settings → MCP Server**:
 
-- **Access level:** _Read only_, _Read + control_ (default: also start, stop and restart scripts), _Read + control + write_ (also write scripts and cards) or _Custom_, which shows a switch for every tool. Each level includes the ones before it.
+- **Access level:** _Read only_, _Read + control_ (default: also start, stop and restart scripts), _Read + control + propose_ (scripts and cards are only changed as proposals that you review, see [Proposals](#proposals-access-level-propose)), _Read + control + write_ (also write scripts and cards directly) or _Custom_, which shows a switch for every tool. Each level includes the ones before it.
 - **Switched on separately** (off by default, whatever the level is): `get_store`, `call_service`, `run_snippet` and `delete_script`.
 
 Claude Desktop additionally lets you decide per tool whether it may run without asking (_Settings → Extensions_). That is a second layer on the client side; it does not replace the settings in JS Automations, which also protect the server against other clients and a leaked token.
@@ -53,7 +53,7 @@ The tools:
 
 | Group   | Tool                                            | What it does                                                                                                                                                                                                                                                                              | Default |
 | ------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| Read    | `list_scripts`                                  | Name, status, header tags and error state of all scripts and libraries                                                                                                                                                                                                                    | on      |
+| Read    | `list_scripts`                                  | Name, status, header tags and error state of all scripts and libraries; `search` and `compact` keep the answer short with many scripts                                                                                                                                                    | on      |
 | Read    | `read_script`                                   | Source code (known credentials masked). The card is not included by default; `part` selects `script`, `card` or `all`, `card` names a further card, `offset`/`limit` read large files in slices                                                                                           | on      |
 | Read    | `get_script_notes`                              | The saved notes of a script (see below)                                                                                                                                                                                                                                                   | on      |
 | Read    | `get_logs`                                      | Recent log lines, filterable by script, level, age and text                                                                                                                                                                                                                               | on      |
@@ -76,10 +76,23 @@ Blockly scripts are not visible to assistants.
 
 - The source is **syntax-checked first**; a script with syntax errors is rejected and the file stays untouched.
 - TypeScript is also **type-checked** against your real entities and services. Type problems are returned as warnings (the file is still written), because a type check can occasionally be wrong.
-- Before overwriting, JS Automations commits your current state of the file ("snapshot"), then the change itself, so **nothing is ever lost**. If the scripts folder has no Git repository yet, one is created on the first change. Commit messages start with `mcp:`; see [Script Versioning](./script-versioning.md) to browse, compare or restore.
+- Before overwriting, JS Automations commits your current state of the file ("snapshot"), then the change itself, so **nothing is ever lost**. If the scripts folder has no Git repository yet, one is created on the first change. Commit messages start with `mcp:` and, when the assistant says what it changed and why, carry that text; if it gives none, JS Automations summarizes the change itself (for example `mcp: update garage.ts: +4/-1 lines, touches CONFIG, warnLater`); see [Script Versioning](https://github.com/rocklobster42195/ha-js_automations_addon/blob/main/docs/guide/script-versioning.md) to browse, compare or restore.
 - The **Lovelace card** is its own file (`cards/<script>-card.js`), so rewriting a script never touches it; `write_card` changes it (and commits it with the script). `list_scripts` shows a script's cards, `read_script` reads them separately.
 - A script is **never started or restarted** by writing. The assistant calls `restart_script` separately; if the script is running, the result says so.
 - If you have the file open in the editor, a clean tab reloads automatically. With unsaved edits, your text is kept, you get a warning, and saving asks before overwriting the assistant's version.
+
+### Proposals (access level "Propose")
+
+If you want to see every change before it happens, choose the level **Read + control + propose**. The assistant has the same tools as with _write_, but `write_script`, `edit_script`, `write_card` and `edit_card` do not touch any file: they leave a **proposal** and tell the assistant that nothing is applied yet.
+
+- **Checked like a write:** a script with syntax errors is rejected at once, type problems are reported, exactly as when writing.
+- **You find proposals in the script list:** a new file appears in a block **Proposals** at the top, greyed out because it does not exist yet; a change to an existing script keeps its row and gets a line "Change proposed" (a card change says so). Instead of start and stop, the row has **Review**, **Apply** and **Reject**. **Apply** asks first and shows what changes (for example `update garage.ts: +4/-1 lines, touches CONFIG`); for a running script you can tick _Restart the script afterwards_. A toast tells you when a new proposal arrives.
+- **You review it as a diff:** **Review** (or a click on the row, or **Review** in Settings → MCP Server) opens the diff in the editor: red lines are the file as it is now, green lines the proposed change; for a new file everything is green. In the diff, **Apply** writes it through the normal path (including the Git snapshot and commit with the assistant's message), **Apply & restart** also restarts the script if it is running, **Reject** closes it, with an optional reason that the assistant can read.
+- **One proposal per file:** a further change to the same file updates the open proposal, and `edit_script` / `edit_card` build on the proposed text. A script and each of its cards are separate proposals.
+- **Outdated proposals are not applied:** if the file changed after the proposal was made (you edited it, or a restore ran), it is marked _outdated_ (the list shows this at once, not only when you try to apply) and cannot be applied. Ask the assistant to make the change again. Nothing of your work is lost. **Remove closed** in Settings → MCP Server clears applied, rejected, outdated and expired proposals from the overview.
+- **What the assistant sees:** `read_script` shows the proposed text with a note, and afterwards whether it was applied or rejected (with your reason); `list_scripts` lists the open proposals. A file that exists only as a proposal is reported as such (not as "not found") by `get_script_errors`, `get_logs`, `start_script` and the other tools: it is not on disk, so it cannot run before you apply it.
+- **Kept in memory only:** at most 20 open proposals, and everything disappears after 24 hours or an add-on restart. `save_script_notes` works directly, and `delete_script` keeps its own switch.
+- **The log stays quiet:** proposals, applying and rejecting show up in the dev-tools **MCP** tab, not in the main log.
 
 ### Run a snippet
 
@@ -96,12 +109,16 @@ Long chats get slow. Instead of dragging the history along, an assistant can kee
 
 ### Prompts and documentation
 
-Assistants that support prompt templates offer four:
+Assistants that support prompt templates offer eight:
 
-- **New JSA script** — writes a script following the project conventions (see [Authoring Scripts](./authoring.md)).
-- **Convert an ioBroker script** — paste a script from the ioBroker JavaScript adapter; the assistant maps the ioBroker IDs to your Home Assistant entities (asking about every guess, never inventing IDs), converts it following the [migration guide](./iobroker-migration.md) and lists what could not be converted.
+- **New JSA script** — writes a script following the project conventions (see [Authoring Scripts](https://github.com/rocklobster42195/ha-js_automations_addon/blob/main/docs/guide/authoring.md)).
+- **Convert an ioBroker script** — paste a script from the ioBroker JavaScript adapter; the assistant maps the ioBroker IDs to your Home Assistant entities (asking about every guess, never inventing IDs), converts it following the [migration guide](https://github.com/rocklobster42195/ha-js_automations_addon/blob/main/docs/guide/iobroker-migration.md) and lists what could not be converted.
 - **Save notes for a script** — summarizes what the chat learned about a script into its notes, so a new chat can continue.
 - **Plan a JSA script (interview)** — the assistant asks you questions one at a time (trigger, entities, edge cases, settings, notifications) and writes the script only after you confirm the specification.
+- **Review a JSA script** — checks an existing script against the conventions (correctness, error handling, secrets, permissions) and lists findings by importance; it changes nothing until you pick which fixes to apply.
+- **Explain a JSA script** — describes in plain language what a script does, which devices are behind its entity IDs and which settings it has.
+- **Diagnose a JSA script** — starts from the script's errors and logs, names one hypothesis with its evidence and proposes a fix; it does not restart the script or call services on its own.
+- **Convert a Home Assistant automation** — paste a YAML automation or blueprint; the assistant maps its entities and devices to real entity IDs (never inventing them), translates triggers, conditions and actions, and tells you to disable the original only after the script ran correctly.
 
 **If your client does not show prompts:** not every client lists MCP prompts (Claude Desktop on Windows did not show them in October 2026, neither under "+" → Connectors nor under "/"). The same instructions work as plain text. Paste one of these into a new chat:
 
@@ -127,6 +144,44 @@ with list_scripts and read_script, use real entity IDs from list_entities, and k
 **Store entries are created by the script, not by the assistant.** An assistant can read the store (`get_store`) but never writes to it, on purpose: a script that only works because someone created an entry by hand would fail on every other installation. A script therefore creates its own config on its first start (`ha.persistent('<script>_config', DEFAULT_CONFIG)` with empty credential fields), warns while a credential is empty, and you fill it in the Store Explorer. An assistant tells you which key to fill in.
 
 The documentation is also exposed as resources. On connecting, every client is told to read the authoring guide before writing a script and never to put credentials into source code.
+
+## Try it: a dashboard card from one prompt
+
+A good first test is a script with a Lovelace card, because it shows the whole chain: the assistant reads the guide, writes the script and the card, checks that it runs, and you put the card on a dashboard. This prompt produced the card below with Claude Desktop (written in German in the original, it works in any language):
+
+```text
+Write a JSA script. It should create a Lovelace card with a "Cocktail of the Day". An image on the left, the name of the
+cocktail shown. An animated chevron that expands the card with the recipe. Use the API of https://www.thecocktaildb.com.
+Build in a safeguard so the API is spared. Show me a mockup of the card first.
+```
+
+<p align="center">
+  <img src="https://github.com/rocklobster42195/ha-js_automations_addon/raw/main/docs/guide/images/mcp-cocktail-card.png" width="420" alt="The Cocktail of the Day card: closed with picture, name and chevron, and expanded with ingredients and instructions">
+</p>
+
+What the assistant built from it:
+
+- **The script** asks TheCocktailDB for a cocktail, caches the picture locally, keeps the result in a persisted state object and publishes it as a native entity. It draws a new cocktail shortly after midnight and, after a restart, only asks the API if the stored cocktail is not from today. The recipe is in German when the API has a German text.
+- **The card** is a plain Web Component in a card file next to the script: picture on the left, name and glass, and a chevron that opens the recipe (ingredients with amounts, instructions) with a smooth transition. It follows the dashboard theme and shows a short notice under the name when the API is not reachable.
+- **API protection:** a minimum gap between two requests, a daily budget, a growing wait after errors (and the `Retry-After` header, if the API sends one), one shared request when several dashboards ask at once, and the last cocktail stays visible when the API fails.
+
+### How the card grew
+
+The card did not come out finished, and it does not have to. It grew in rounds, in the same chat:
+
+1. **The first prompt** (above) gave the card with the picture, the name, the chevron and the recipe.
+2. **Reload and API protection** were asked for afterwards, for example: _"A tap on the picture should draw a new cocktail. Protect the API: a minimum interval, a daily budget and a back-off after errors."_ The assistant extended the script and the card.
+3. **A setting on the card** came last: _"The card should be configurable. In the card's editor there is a checkbox 'Only non-alcoholic cocktails'. Two cards on a dashboard may be set differently, so the script has to keep both variants ready without asking the API much more often."_ The assistant kept a second cocktail of the day in a second entity (a non-alcoholic one, drawn from the API's own list of non-alcoholic drinks), added the checkbox to the card's visual editor (`non_alcoholic: true` in YAML) and let the reload and the daily refresh draw the matching variant. The API protection covers both.
+
+Small corrections like these are the normal way to work with an assistant. With the level **Read + control + propose** every round shows up in the script list, where you review it before it is applied (see [Proposals](#proposals-access-level-propose)). Each round is also a Git commit with a message that says what changed, so you can always go back.
+
+Tips for prompts like this:
+
+- **Say what you want, not only that you want a safeguard.** "At most one request per day, a pause after errors, keep showing the last result" gives a more predictable result than "protect the API".
+- **Ask for a mockup first and tell the assistant to wait for your answer** if you want to approve the look before any code is written.
+- **Describe an animation in words** ("the chevron bobs gently while the card is closed and turns when it opens"); "animated" alone leaves the choice to the assistant.
+- **Ask the assistant to start the script and check the log and errors itself**, and to tell you what to do on the dashboard (open **Edit dashboard → Add card** and look for the card by its name).
+- **To make a card configurable, say where the setting lives and how it works:** "in the card's editor there is a checkbox …" leads to a visible option instead of a YAML hack, and "two cards may be set differently" makes the assistant keep the setting on the card and not in one global script setting.
 
 ## Network and security
 
@@ -158,15 +213,16 @@ How well an assistant sticks to "do not nag" depends on the model; the counting 
 
 ## Troubleshooting
 
-| Symptom                                                                                                   | What to check                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status says "not running yet"                                                                             | The port may still be held by the other (Stable/Beta) add-on. Stop that one, or wait — JS Automations retries every 15 seconds.                                                                                                                                                                                                                                                                                                   |
-| Client reports "unauthorized" / HTTP 401                                                                  | Wrong or rotated token. Reinstall the `.mcpb` or copy the token again.                                                                                                                                                                                                                                                                                                                                                            |
-| Client reports HTTP 429                                                                                   | Too many requests, or the address is locked out after repeated wrong tokens (10 minutes).                                                                                                                                                                                                                                                                                                                                         |
-| "Cannot reach the JS Automations MCP server"                                                              | The computer cannot reach `<home-assistant>:3002`. Check network/VPN, the add-on's Network settings and the **External URL** if you use a proxy.                                                                                                                                                                                                                                                                                  |
-| The assistant sees no tools, or answers from your files instead ("no scripts found on Desktop/Documents") | In JS Automations: all tools may be switched off (Settings → MCP Server). In Claude Desktop: open **Settings → Extensions**, make sure **JS Automations** is switched on, start a **new chat** (open chats do not see new extensions) and allow its tools when asked. If unsure, ask explicitly: "Use the `list_scripts` tool of JS Automations." The system log shows `[MCP] Client connected` once a client reaches the add-on. |
-| The download button gives a file Claude Desktop does not open                                             | Use **Copy Claude Desktop config** instead.                                                                                                                                                                                                                                                                                                                                                                                       |
-| Copy buttons do nothing                                                                                   | Browsers only allow clipboard access on HTTPS or localhost.                                                                                                                                                                                                                                                                                                                                                                       |
+| Symptom                                                                                                   | What to check                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status says "not running yet"                                                                             | The port may still be held by the other (Stable/Beta) add-on. Stop that one, or wait — JS Automations retries every 15 seconds.                                                                                                                                                                                                                                                                                                                                                                   |
+| Client reports "unauthorized" / HTTP 401                                                                  | Wrong or rotated token. Reinstall the `.mcpb` or copy the token again.                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Client reports HTTP 429                                                                                   | Too many requests, or the address is locked out after repeated wrong tokens (10 minutes).                                                                                                                                                                                                                                                                                                                                                                                                         |
+| "Cannot reach the JS Automations MCP server"                                                              | The computer cannot reach `<home-assistant>:3002`. Check network/VPN, the add-on's Network settings and the **External URL** if you use a proxy.                                                                                                                                                                                                                                                                                                                                                  |
+| The assistant sees no tools, or answers from your files instead ("no scripts found on Desktop/Documents") | In JS Automations: all tools may be switched off (Settings → MCP Server). In Claude Desktop: open **Settings → Extensions**, make sure **JS Automations** is switched on, start a **new chat** (open chats do not see new extensions) and allow its tools when asked. If unsure, ask explicitly: "Use the `list_scripts` tool of JS Automations." The system log shows `[MCP] Client connected` once a client reaches the add-on.                                                                 |
+| The extension shows "Verbindung zum Erweiterungs-Server nicht möglich" / cannot connect                   | The endpoint host in the `.mcpb` comes from the address bar you used for the download. If that was a tunnel, a `.local` name or another name your computer cannot reach on port 3002, the extension fails. Set the **External URL** in the MCP panel to `http://<home-assistant-ip>:3002` (or open Home Assistant by IP) and download again; away from home use the VPN. Do not expose port 3002 to the internet. After an add-on update, reinstall the `.mcpb` so Claude Desktop sees new tools. |
+| The download button gives a file Claude Desktop does not open                                             | Use **Copy Claude Desktop config** instead.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Copy buttons do nothing                                                                                   | Browsers only allow clipboard access on HTTPS or localhost.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 ## Limitations
 
