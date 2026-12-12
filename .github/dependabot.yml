@@ -18,6 +18,10 @@ updates:
       # (Blockly also runs on the server, in blockly-compiler), so upgrade them by hand, together.
       - dependency-name: blockly
       - dependency-name: monaco-editor
+      # webdav 5.12 pins minimatch 11.0.3, which has known denial-of-service holes (npm audit: high).
+      # package.json holds it at ~5.11.0; check again with the next minor.
+      - dependency-name: webdav
+        versions: ['5.12.x']
   - package-ecosystem: github-actions
     directory: /
     schedule:
