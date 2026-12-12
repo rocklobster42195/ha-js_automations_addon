@@ -179,3 +179,59 @@ test('clear empties the history and persists the empty state', async () => {
     t.cleanup();
   }
 });
+
+/** Holds every async write back until the test finishes it, so entries can arrive "during" a write. */
+function holdWrites(t) {
+  const writes = [];
+  t.mock.method(require('node:fs'), 'writeFile', (file, data, cb) => writes.push({ file, data, done: cb }));
+  return writes;
+}
+
+test('an entry added while the log is being written is still saved afterwards', (t) => {
+  const m = make();
+  t.after(m.cleanup);
+  const writes = holdWrites(t);
+  m.lm.add('info', 'a.js', 'first');
+  m.lm.flush();
+  m.lm.add('info', 'a.js', 'second');
+  writes[0].done(null);
+  assert.equal(m.lm.isDirty, true, 'the second entry is not on disk yet');
+  m.lm.flush();
+  assert.ok(writes[1].data.includes('second'));
+});
+
+test('a flush during a write does not start a second write, but follows up', async (t) => {
+  const m = make();
+  t.after(m.cleanup);
+  const writes = holdWrites(t);
+  m.lm.add('info', 'a.js', 'first');
+  m.lm.flush();
+  m.lm.add('info', 'a.js', 'second');
+  m.lm.flush();
+  assert.equal(writes.length, 1, 'two writes to one file at the same time can corrupt it');
+  writes[0].done(null);
+  await wait(350);
+  assert.equal(writes.length, 2, 'the skipped flush is made up for');
+  assert.ok(writes[1].data.includes('second'));
+});
+
+test('a shutdown during a write still saves everything', (t) => {
+  const m = make();
+  t.after(m.cleanup);
+  holdWrites(t);
+  m.lm.add('info', 'a.js', 'first');
+  m.lm.flush();
+  m.lm.flushSync();
+  assert.ok(readFileSync(m.file, 'utf8').includes('first'));
+});
+
+test('a failed write keeps the entries marked as unsaved', (t) => {
+  const m = make();
+  t.after(m.cleanup);
+  const writes = holdWrites(t);
+  t.mock.method(console, 'error', () => {});
+  m.lm.add('info', 'a.js', 'first');
+  m.lm.flush();
+  writes[0].done(new Error('disk full'));
+  assert.equal(m.lm.isDirty, true);
+});
