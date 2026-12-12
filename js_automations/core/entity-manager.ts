@@ -35,6 +35,13 @@ const toScriptSlug = (name: string): string =>
     .replace(/\s+/g, '_')
     .replace(/[^a-z0-9_]/g, '');
 
+/**
+ * Whether a discovery payload asks Home Assistant for a particular entity id. Only then may a different id in Home
+ * Assistant be treated as wrong: @expose switches and buttons ask for none, Home Assistant derives theirs from the
+ * device name, and the key they are stored under here (switch.jsa_<slug>) is internal.
+ */
+const requestsEntityId = (payload: any): boolean => !!(payload?.default_entity_id || payload?.object_id);
+
 interface SystemServiceLike {
   on(event: 'system_stats_updated', listener: (stats: any) => void): void;
   isSafeMode?: boolean;
@@ -1152,7 +1159,7 @@ class EntityManager {
       };
 
       for (const [localEntityId, localPayload] of this.workerManager.nativeEntities.entries()) {
-        if (!localPayload?.unique_id) continue;
+        if (!localPayload?.unique_id || !requestsEntityId(localPayload)) continue;
 
         // Pass 1: our entity landed under wrong entity_id in HA (e.g. _2 suffix).
         // The ACK poll will fix this at runtime, but removing it here before scripts
@@ -1162,8 +1169,7 @@ class EntityManager {
           ? undefined
           : entityReg.find((e) => e.unique_id === localPayload.unique_id && e.entity_id !== localEntityId);
         if (ourEntry) {
-          // Only ha.register() entities carry default_entity_id, so only they really come back under that id.
-          if (localPayload.default_entity_id) this._noteEntityIdReset(ourEntry.entity_id, localEntityId);
+          this._noteEntityIdReset(ourEntry.entity_id, localEntityId);
           await removeEntry(ourEntry, `our entity landed as "${ourEntry.entity_id}", expected "${localEntityId}"`);
         }
 
@@ -1356,7 +1362,7 @@ class EntityManager {
         const localEntry = Array.from(this.workerManager.nativeEntities.entries()).find(
           ([, payload]: [string, any]) => payload?.unique_id === entity.unique_id
         );
-        if (localEntry && localEntry[0] !== entity.entity_id) {
+        if (localEntry && requestsEntityId(localEntry[1]) && localEntry[0] !== entity.entity_id) {
           this.workerManager.emit('log', {
             source: 'System',
             message: `[EntityManager] Stale entity_id in HA: ${entity.entity_id} → should be ${localEntry[0]}. Removing stale entry.`,

@@ -250,3 +250,30 @@ test('the startup audit says so when it sets the id of a ha.register entity back
   assert.match(notes[0].message, /sensor\.my_name.*sensor\.foo/);
   assert.ok(!t.removed.includes('binary_sensor.my_problem'), 'a renamed system entity stays as the user named it');
 });
+
+// @expose switches announce no id of their own: Home Assistant derives it from the device name, and the
+// "switch.jsa_<slug>" key JSA keeps internally is not an id anybody asked for.
+const exposedSwitch = () => ({
+  registry: [
+    { entity_id: 'switch.matter_anlernen', unique_id: 'jsa_switch_matter', platform: 'mqtt' },
+    { entity_id: 'switch.jsa_matter', unique_id: 'someone_elses', platform: 'other' },
+  ],
+});
+
+test('the startup audit leaves an @expose switch and whatever sits at its internal key alone', async () => {
+  const t = make(exposedSwitch());
+  t.em.workerManager.nativeEntities.set('switch.jsa_matter', { unique_id: 'jsa_switch_matter' });
+  await t.em.startupAudit();
+  assert.deepEqual(t.removed, []);
+});
+
+test('the orphan cleanup does not remove an @expose switch of an existing script for its id', async () => {
+  const t = make({
+    registry: [{ ...exposedSwitch().registry[0], device_id: 'd1' }],
+    devices: [{ id: 'd1', identifiers: [['mqtt', 'jsa_script_matter']] }],
+  });
+  t.em.workerManager.nativeEntities.set('switch.jsa_matter', { unique_id: 'jsa_switch_matter' });
+  t.em.workerManager.scriptEntityMap.set('matter.js', new Set(['switch.jsa_matter']));
+  await t.em.cleanupOrphanedEntities(['matter']);
+  assert.deepEqual(t.removed, []);
+});
