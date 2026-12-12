@@ -515,6 +515,12 @@ The device block is added to the MQTT Discovery payload under the `device:` key 
 
 **Important caveat**: When a device block is present in the Discovery payload, HA generates the `entity_id` as `<device_name_slug>_<entity_name_slug>` instead of using the `default_entity_id` field. This is why the stale entity detection includes the "device-prefix" case (Case 4, §10). To avoid the mismatch, either omit `device:` or accept that HA controls the entity ID format when a device is specified.
 
+### Health Entities (System Device)
+
+`core/health-entities.ts` describes the add-on's own entities on the "JS Automations" device as pure data: scripts running, scripts with errors, RAM in percent, a `problem` binary sensor (a failed script or safe mode), the Home Assistant connection and a read-only MQTT `update` entity. EntityManager announces them in `createSystemEntities()` and publishes their states on the SystemService stats tick, only when a value changed. The update entity exists only inside the add-on: installed and latest version come from the Supervisor (`/addons/self/info`), checked on every MQTT connect and hourly. All `unique_id`s contain `_system_`, which protects them from the orphan cleanup.
+
+There is deliberately no "MQTT connected" sensor: it would be delivered over MQTT and could never report "off"; a lost broker shows the whole device as unavailable instead.
+
 ---
 
 ## 10. MQTT Discovery: How Entities Are Created

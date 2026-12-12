@@ -9,6 +9,15 @@ import ScriptHeaderParser from './script-header-parser';
 import ScriptWatcher from './script-watcher';
 import ScriptCommandRouter from './script-command-router';
 import TypeDefinitionGenerator from './type-definition-generator';
+import {
+  HEALTH_ENTITIES,
+  UPDATE_ENTITY,
+  discoveryOf,
+  fetchAddonUpdate,
+  healthStates,
+  updateState,
+  type HealthEntity,
+} from './health-entities';
 import type HAConnector from './ha-connection';
 // worker-manager.ts exports a singleton instance (export = new WorkerManager()), not
 // the class itself, so the type has to be derived from the module's export value.
@@ -28,7 +37,11 @@ const toScriptSlug = (name: string): string =>
 
 interface SystemServiceLike {
   on(event: 'system_stats_updated', listener: (stats: any) => void): void;
+  isSafeMode?: boolean;
 }
+
+/** How often the Supervisor is asked whether a newer add-on version exists. */
+const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 class EntityManager {
   haConnection: HAConnector;
@@ -42,6 +55,9 @@ class EntityManager {
   warnedEntities: Set<string>;
   typings: TypeDefinitionGenerator;
   watcher: ScriptWatcher;
+  /** topic -> last published health payload, so the 2 s stats tick only publishes what changed. */
+  private _healthPublished = new Map<string, string>();
+  private _updateCheckedAt = 0;
 
   /**
    * @param haConnection - The Home Assistant connection manager.
@@ -872,19 +888,62 @@ class EntityManager {
       if (update.state === undefined || update.state === null || isNaN(update.state)) continue;
       this.mqttManager.publish(`jsa/sensor/${update.slug}/state`, update.state.toString(), { retain: true });
     }
+
+    this._publishHealth(stats);
+    if (Date.now() - this._updateCheckedAt > UPDATE_CHECK_INTERVAL_MS) await this._publishAddonUpdate();
   }
 
-  /**
-   * Ensures that system-wide entities (CPU, RAM) are registered
-   * within the central "JS Automations" device.
-   */
-  async createSystemEntities(): Promise<void> {
-    const device = {
+  /** Publishes the health states that differ from what was published last. */
+  private _publishHealth(stats: any): void {
+    const failed = [...this.workerManager.lastExitState.entries()]
+      .filter(([, state]) => state === 'error')
+      .map(([filename]) => filename);
+    const messages = healthStates({
+      running: [...this.workerManager.workers.keys()],
+      failed,
+      safeMode: !!this.systemService.isSafeMode,
+      haConnected: !!this.haConnection.isReady,
+      ramPercent: typeof stats?.ram_used_pct === 'number' ? stats.ram_used_pct : null,
+      ramOfContainerLimit: !!stats?.container_mem_limit,
+    });
+    for (const { topic, payload } of messages) {
+      if (this._healthPublished.get(topic) === payload) continue;
+      this._healthPublished.set(topic, payload);
+      this.mqttManager.publish(topic, payload, { retain: true });
+    }
+  }
+
+  /** Announces the read-only update entity, only when the Supervisor can name the versions. */
+  private async _publishAddonUpdate(): Promise<void> {
+    this._updateCheckedAt = Date.now();
+    const update = await fetchAddonUpdate();
+    if (!update) return;
+    this._announceHealthEntity(UPDATE_ENTITY);
+    const { topic, payload } = updateState(update);
+    this.mqttManager.publish(topic, payload, { retain: true });
+  }
+
+  private _announceHealthEntity(entity: HealthEntity): void {
+    const discovery = discoveryOf(entity, this._systemDevice());
+    this.mqttManager.publish(discovery.topic, discovery.payload, { retain: true });
+    this.workerManager.registerEntity('system', discovery.entityId, discovery.payload);
+  }
+
+  private _systemDevice(): Record<string, unknown> {
+    return {
       identifiers: ['jsa_system_device'],
       name: 'JS Automations',
       manufacturer: 'JS Automations',
       model: 'System',
     };
+  }
+
+  /**
+   * Ensures that system-wide entities (CPU, RAM, add-on health) are registered
+   * within the central "JS Automations" device.
+   */
+  async createSystemEntities(): Promise<void> {
+    const device = this._systemDevice();
 
     const entities = [
       {
@@ -925,6 +984,11 @@ class EntityManager {
       this.mqttManager.publish(discoveryTopic, payload, { retain: true });
       this.workerManager.registerEntity('system', `sensor.jsa_${entity.slug}`, payload);
     }
+
+    for (const entity of HEALTH_ENTITIES) this._announceHealthEntity(entity);
+    // A (re)connected broker may have lost the retained states: publish all of them again on the next tick.
+    this._healthPublished.clear();
+    await this._publishAddonUpdate();
   }
 
   async createExposedEntities(): Promise<void> {
