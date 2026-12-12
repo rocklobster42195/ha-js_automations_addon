@@ -1,31 +1,12 @@
 ## [3.3.0-beta.0] - 2026-12-12
 
-- Merge pull request #53 from rocklobster42195/feature/core-tests-entity-hardening
-- Merge pull request #54 from rocklobster42195/chore/dependency-updates
-- build(deps): update dependencies, fix audit findings, hold webdav at 5.11
-- fix(entities): do not remove `@expose` switches and buttons on every start for their entity id
-- feat(entities): say in the log when a changed entity id is set back, leave system entities renameable
-- ci: typecheck the frontend
-- fix(log): do not count entries added during a write as saved, never write the log twice at once
-- fix(health): drop the RAM percent sensor, without a container limit it showed the whole host
-- feat(health): report the add-on's own health as Home Assistant entities
-- fix(ui): type the i18next members the event inspector uses
-- Merge branch 'main' into feature/core-tests-entity-hardening
-- chore: ignore compiled host-ports.js
-- feat(ports): show the real host ports for webhooks and MCP
-- fix(entities): re-announce running scripts as online after MQTT connect
-- fix(entities): area lookup failure no longer aborts registration; log create_entity failures
-- fix(entities): tolerate string device identifiers in orphan-device scan
-- fix(entities): run the post-MQTT-connect entity sync sequentially, once, and without unhandled rejections
-- fix(entities): never remove other scripts' entities in stale cleanup; compare script slugs in orphan cleanup; anchor ghost purge to the legacy platform
-- test: script-notes, mcp-script-files, snippet-sandbox
-- test: fs-service sandbox, quotas, rotation
-- test: log-manager
-- test: settings-schema and settings-manager
-- fix(restore): remove scratch dir when extraction fails mid-zip
-- test: restore-manager
-- fix(capabilities): keep string literals when stripping // comments; test: backup-manager
-- refactor(mcp): single store policy text; test: add core module tests
+- **The add-on reports its own health** on the _JS Automations_ device (needs MQTT): `Scripts Running`, `Scripts With Errors` (file names as attribute), `Problem` (on when a script crashed or Safe Mode is active, made for a notification), `Home Assistant Connection` and a read-only `Update` entity
+- **Changed host ports** for webhooks (3001) or MCP (3002) under add-on → Configuration → Network are shown correctly in the panels and URLs, and a switched-off port is named as such
+- Fix: `@expose` switches and buttons are no longer removed and recreated on every start
+- Fix: cleaning up old entities no longer removes entities of other scripts; running scripts are shown as online again after an MQTT reconnect; a failing area lookup no longer aborts `ha.register()`
+- When the entity id of a `ha.register()` entity was changed in Home Assistant, the log now says that it was set back and why (name, icon and area are kept). The add-on's own system entities may be renamed
+- Fix: log entries written while the log file is being saved are no longer lost on a stop; capability detection no longer misses code after `//` inside a text; an aborted restore leaves no temporary folder behind
+- Dependencies updated, no open critical or high advisories in the shipped packages
 
 ---
 
