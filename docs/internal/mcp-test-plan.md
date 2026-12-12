@@ -20,7 +20,7 @@ Konzept: [`ai_concept.md`](./ai_concept.md) · Nutzer-Doku: [`../guide/mcp.md`](
 - [ ] ⚠️ Add-on-Konfiguration → **Netzwerk** zeigt Port **3002** mit Beschreibung "MCP server for AI clients" (Stable und Beta).
 - [ ] Settings → MCP-Server: Schalter an → **Rest erscheint**; Status "läuft auf Port 3002".
 - [ ] ⚠️ Der angezeigte **Endpunkt** (`http://<host>:3002/mcp`) ist von deinem PC aus erreichbar. Welcher Host steht drin (Ingress!)? Stimmt er?
-- [ ] `curl -i http://<ha>:3002/mcp` → **401**. Mit Token: `curl -i -X POST -H "Authorization: Bearer <token>" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}' http://<ha>:3002/mcp` → **200** mit `serverInfo`.
+- [x] `curl -i http://<ha>:3002/mcp` → **401**. Mit Token: `curl -i -X POST -H "Authorization: Bearer <token>" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}' http://<ha>:3002/mcp` → **200** mit `serverInfo`.
 - [ ] 🔒 5× falsches Token → danach auch das richtige Token **429** (10 Minuten Sperre). Log zeigt die Warnung.
 - [ ] 🔒 IP-Allowlist: eigene IP nicht eingetragen → 403; eingetragen (Einzel-IP und CIDR) → 200.
 - [ ] Schalter aus → Port antwortet nicht mehr; wieder an → läuft ohne Add-on-Neustart.
@@ -41,33 +41,33 @@ Konzept: [`ai_concept.md`](./ai_concept.md) · Nutzer-Doku: [`../guide/mcp.md`](
 
 ## 3. Lese-Tools gegen echte Skripte
 
-- [ ] `list_scripts`: alle Skripte und Libraries, Status stimmt (laufend/gestoppt/Fehler), **Blockly-Skripte fehlen**.
-- [ ] `read_script` mit Karte: Karte erscheint als **lesbares JavaScript**, kein Base64.
+- [x] `list_scripts`: alle Skripte und Libraries, Status stimmt (laufend/gestoppt/Fehler), **Blockly-Skripte fehlen**.
+- [x] `read_script` mit Karte: Karte erscheint als **lesbares JavaScript**, kein Base64.
 - [ ] 🔒 `read_script` auf dem Skript mit Passwort: Wert ist `***`, Hinweis "masked" steht dabei. Außerdem Stichprobe über alle echten Skripte: nichts Vertrauliches im Klartext, aber auch keine unsinnigen Treffer (Erwartung: `TOKEN_URL`-Konstanten und `` `Bearer ${token}` `` bleiben unberührt).
-- [ ] `get_logs`: Filter nach Skript, Level, Zeitraum, Text; Secrets im Log maskiert.
+- [x] `get_logs`: Filter nach Skript, Level, Zeitraum, Text; Secrets im Log maskiert.
 - [ ] `get_script_errors` auf dem Skript mit Laufzeitfehler: Status, Stacktrace; nach einem TS-Syntaxfehler: Compiler-Meldung aus dem System-Log.
-- [ ] `get_events`: nach dem Schalten einer Entity erscheint der `state_changed`.
-- [ ] `list_entities`/`get_entity` auf der **großen** Instanz: Filter nach Domain/Suche, Limit-Hinweis, Antwortzeit.
-- [ ] ⚠️ `get_api_reference`: **die Doku liegt im Container** (`authoring.md`, `API_REFERENCE.md`, `ha-api.d.ts`) — alle Themen liefern Text, nicht "not available in this installation".
-- [ ] 🔒 `get_store` (Schalter an): Secrets erscheinen nie, `*token*`/`*password*`-Schlüssel sind maskiert.
+- [x] `get_events`: nach dem Schalten einer Entity erscheint der `state_changed`.
+- [x] `list_entities`/`get_entity` auf der **großen** Instanz: Filter nach Domain/Suche, Limit-Hinweis, Antwortzeit.
+- [x] ⚠️ `get_api_reference`: **die Doku liegt im Container** (`authoring.md`, `API_REFERENCE.md`, `ha-api.d.ts`) — alle Themen liefern Text, nicht "not available in this installation".
+- [x] 🔒 `get_store` (Schalter an): Secrets erscheinen nie, `*token*`/`*password*`-Schlüssel sind maskiert.
 
 ## 4. Steuern
 
 - [ ] `start_script`/`stop_script`/`restart_script` an einem JS- **und** einem TS-Skript (inkl. `@npm`-Installation beim ersten Start).
-- [ ] Nach `restart_script` meldet die Antwort korrekt "läuft" bzw. "läuft nicht mehr" (Skript mit Sofort-Absturz testen).
+- [x] Nach `restart_script` meldet die Antwort korrekt "läuft" bzw. "läuft nicht mehr" (Skript mit Sofort-Absturz testen).
 - [ ] `call_service` (Schalter an): `input_boolean.turn_on` klappt; 🔒 `homeassistant.restart`, `hassio.*`, `shell_command.*` werden **abgelehnt**.
-- [ ] Libraries lassen sich nicht starten (klare Fehlermeldung).
+- [x] Libraries lassen sich nicht starten (klare Fehlermeldung).
 
 ## 5. Schreiben (Schalter an)
 
-- [ ] `write_script` neues JS und neues TS: Datei liegt im richtigen Ordner (Library mit Präfix `libraries/`); erscheint in der Sidebar.
-- [ ] Syntaxfehler: abgelehnt, Datei unverändert, Fehlerliste mit Zeile.
+- [x] `write_script` neues JS und neues TS: Datei liegt im richtigen Ordner (Library mit Präfix `libraries/`); erscheint in der Sidebar.
+- [x] Syntaxfehler: abgelehnt, Datei unverändert, Fehlerliste mit Zeile.
 - [ ] ⚠️ **Typcheck mit den echten generierten Typen** (`entities.d.ts`, `services.d.ts` in `.storage`): ein korrektes Skript meldet keine Warnungen; ein falscher Entity-Name/Service wird erkannt. Dauer bei einem großen Skript (z. B. `smart_watering.ts`) — Erwartung < 1 s.
 - [ ] ⚠️ **Git:** Repo wird beim ersten Schreiben lazy angelegt; History-Panel zeigt `mcp: snapshot before changing …` und `mcp: …`. Bei eigener, **ungespeicherter/uncommitteter** Änderung vorher: der Snapshot enthält sie.
-- [ ] Karte bleibt erhalten, wenn ein Skript mit Karte neu geschrieben wird; `write_card` ändert sie und warnt bei fehlendem `@card`.
+- [x] Karte bleibt erhalten, wenn ein Skript mit Karte neu geschrieben wird; `write_card` ändert sie und warnt bei fehlendem `@card`.
 - [ ] `delete_script`: Datei, Karte und Webhook-Registrierungen weg; im History-Panel unter "gelöschte Skripte" wiederherstellbar.
 - [ ] ⚠️ **Dateiwächter:** das geschriebene `.ts` wird kompiliert (`dist`), Entities/`@expose` werden wie nach einem manuellen Speichern aktualisiert; kein doppeltes Verarbeiten durch die `.mcp-tmp`-Datei.
-- [ ] Läuft das Skript, steht in der Antwort der Hinweis "restart_script aufrufen" — und es wird **nicht** neu gestartet.
+- [x] Läuft das Skript, steht in der Antwort der Hinweis "restart_script aufrufen" — und es wird **nicht** neu gestartet.
 - [ ] ⚠️ **Editor (echtes Monaco):** Tab offen und sauber → Inhalt aktualisiert sich, Cursor/Undo bleiben, Hinweis-Toast. Tab mit ungespeicherten Änderungen → Warnung, Text bleibt; Speichern fragt nach.
 - [ ] **Ende-zu-Ende:** Prompt "Plan a JSA script (interview)" in Claude Desktop → Interview → Skript wird geschrieben → `restart_script` → `get_script_errors`/`get_logs` → Korrektur. Stil entspricht den Konventionen (Header, Config, `ha.register`)?
 
@@ -75,7 +75,7 @@ Konzept: [`ai_concept.md`](./ai_concept.md) · Nutzer-Doku: [`../guide/mcp.md`](
 
 - [ ] In Claude Desktop erscheinen **New JSA script** und **Plan a JSA script (interview)**.
 - [ ] Die Dokumentation ist als Resource auswählbar.
-- [ ] Beim Verbinden liest der Assistent von selbst den Authoring-Guide (Server-Anweisungen greifen).
+- [x] Beim Verbinden liest der Assistent von selbst den Authoring-Guide (Server-Anweisungen greifen).
 
 ### 6a. ioBroker-Umwandlung
 
@@ -97,7 +97,7 @@ Konzept: [`ai_concept.md`](./ai_concept.md) · Nutzer-Doku: [`../guide/mcp.md`](
 ## 8. Maintainer-Modus
 
 - [ ] Schalter erscheint nur mit Expert Mode; aus → `jsa_feedback` ist nicht sichtbar.
-- [ ] An: beim Arbeiten mit Claude entstehen Notizen **ohne dass Claude sie kommentiert**.
+- [x] An: beim Arbeiten mit Claude entstehen Notizen **ohne dass Claude sie kommentiert**.
 - [ ] Gleiche Beobachtung dreimal → Claude erwähnt sie **einmal**, danach nicht mehr.
 - [ ] Harten Fehler provozieren (z. B. ein Tool, das trotz korrekter Nutzung abstürzt) → Claude meldet ihn **sofort** in der nächsten Antwort.
 - [ ] Notizen im Tab: aufklappen, kopieren (englischer, Issue-tauglicher Text), löschen.
@@ -105,11 +105,11 @@ Konzept: [`ai_concept.md`](./ai_concept.md) · Nutzer-Doku: [`../guide/mcp.md`](
 
 ## 9. Robustheit und Betrieb
 
-- [ ] Zwei Clients gleichzeitig (Claude Desktop + curl): keine Vermischung, Schreiben nacheinander ohne Git-`index.lock`-Fehler.
+- [x] Zwei Clients gleichzeitig (Claude Desktop + curl): keine Vermischung, Schreiben nacheinander ohne Git-`index.lock`-Fehler.
 - [ ] HA-Verbindung getrennt/neu gestartet: Tools antworten mit Fehlermeldung statt zu hängen; Server bleibt oben.
-- [ ] Sehr großes Skript (> 512 000 Zeichen) wird abgelehnt.
+- [x] Sehr großes Skript (> 512 000 Zeichen) wird abgelehnt.
 - [ ] 🔒 **Backup/Restore:** `.storage/mcp.json` (Token im Klartext) ist über `backup-scope.ts` vom Backup **ausgeschlossen** (wie `store.key`). Prüfen: Backup erzeugen → Zip enthält keine `mcp.json`; Restore-Diff listet sie nicht als "gelöscht"; nach dem Restore existiert ein **neues** Token und die `.mcpb` muss neu installiert werden. Offene Randbemerkung: `webhooks.json` (Webhook-Tokens) steht weiterhin im Backup — bestehendes Verhalten, bewusst unverändert.
-- [ ] 🔒 Der Download-Link (`/api/mcp/mcpb`) liefert das Token nur über die HA-Ingress-Sitzung, nicht über Port 3002 (kurz gegenprüfen: `curl http://<ha>:3002/api/mcp/mcpb` → 404).
+- [x] 🔒 Der Download-Link (`/api/mcp/mcpb`) liefert das Token nur über die HA-Ingress-Sitzung, nicht über Port 3002 (kurz gegenprüfen: `curl http://<ha>:3002/api/mcp/mcpb` → 404).
 - [ ] Ressourcen: RAM/CPU im Leerlauf mit eingeschaltetem MCP vs. aus (Event-Puffer, Zähler) — keine auffällige Änderung.
 
 ## 10. Abnahme
@@ -152,3 +152,48 @@ _(hier eintragen: Datum, Stand/Commit, was bestanden/offen, Auffälligkeiten)_
 - ✅ **Dokumentationssuche:** `get_api_reference` mit `search` liefert nur Passagen; Claude nutzte sie im Test nicht von sich aus (lud `types` komplett und suchte mit `grep`). Hinweise stehen jetzt in den Typen und im Guide.
 - ✅ **Backup:** manuelle Sicherung der Test-Kopie geöffnet (56 Einträge): `.storage/mcp.json` (Token) ist **nicht** enthalten; `store.json`, `settings.json` und `mcp-feedback.json` schon.
 - ✅ **`.mcpb`-Validator:** `npx @anthropic-ai/mcpb validate manifest.json` (Manifest aus `buildManifest`, Version 3.1.0, ohne Icon) → "Manifest schema validation passes!" — auch mit `prompts_generated`/`tools_generated`.
+
+### 2026-12-06 — automatischer Lauf gegen PROD, Beta 3.2.0-beta.14 (Stand `4ffcc3a`)
+
+Durchgeführt von Claude per MCP-Client (HTTP, Port 3002) und Zugriff auf die Config-Freigabe; Wegwerf-Skripte `zz_*`, danach gelöscht (Skripte, Karten, Notizen, Test-Benachrichtigung; 62 `mcp:`-Commits im Skript-Repo von PROD bleiben in der Historie). **Nicht getestet** (bewusst): 429-Sperre, IP-Allowlist (würden den Zugang sperren bzw. Einstellungen ändern), `homeassistant.restart` über `call_service` (nur `shell_command.*`/`hassio.*` wurden geprüft).
+
+**Bestanden (17 Punkte abgehakt):**
+
+- Netzwerk/Auth: ohne Token 401, ein falsches Token 401 (nicht 429), mit Token `initialize` 200 (`js-automations` 3.2.0-beta.14, Server-Anweisungen 2478 Zeichen). 🔒 `/api/mcp/mcpb` auf Port 3002 → 404.
+- 22 Tools sichtbar, 8 Prompts, 4 Resources (authoring, api-reference, ha-api types, iobroker).
+- Lesen: `list_scripts` (28 Skripte, 35 ms, keine Blockly-Skripte), alle 8 Themen von `get_api_reference` liefern Text (auch `search`), `list_entities` 6–8 ms mit Limit-Hinweis, `get_entity`, `get_logs` mit `script`/`level`/`since_minutes`/`search`, `get_script_errors`, `get_events`, `read_script` mit Karte als lesbares JS.
+- 🔒 Maskierung: alle 28 echten Skripte per `read_script` gelesen, kein Zugangsdaten-Klartext gefunden; `get_store` (9766 Zeichen) ohne Klartext-Secrets.
+- Steuern: Start/Restart/Stop für JS; Library lässt sich nicht starten (klare Meldung); abstürzendes Skript: Fehler in `get_script_errors`, danach meldet `restart_script` die Neustart-Sperre ("NOT started: restart protection is active"); `shell_command.*` und `hassio.*` werden abgelehnt ("not allowed over MCP"), `persistent_notification.create/dismiss` funktioniert; `run_snippet` funktioniert.
+- Schreiben: neues JS/TS/Library (TS-Typcheck "no problems found"), Syntaxfehler abgelehnt und Datei nicht angelegt, Typwarnungen werden gemeldet (Datei trotzdem geschrieben), ungültige Namen (`../`, Unterordner, Leerzeichen, falsche Endung) abgelehnt, Skript über 512 000 Zeichen abgelehnt, `edit_script` ersetzt und lehnt alles ab, wenn eine Ersetzung nicht passt, `write_card`/`edit_card` (Karte als `cards/<skript>-card.js`, bleibt beim Neuschreiben des Skripts erhalten, `@card dev` schreibt nichts nach `www`), Notizen speichern/lesen, `delete_script` entfernt Skript, Karte und Notizen.
+- Neu in beta.14: laufendes Skript → Hinweis auf `restart_script` (kein Neustart); **nicht laufendes Skript → Hinweis "writing a script does not start it"**; Top-Level-`await` → TS1309 plus Hinweis auf die async-Funktion; Authoring-Guide-Abschnitt per `search` auffindbar.
+- Robustheit: zwei Clients schreiben gleichzeitig (12 Schreibvorgänge) ohne Fehler und ohne `index.lock`.
+
+**Befunde:**
+
+1. **TS direkt nach dem Schreiben nicht startbar:** `start_script` unmittelbar nach `write_script` für ein neues `.ts` meldet "could not be started (not compiled yet …)", Log: "Compiled version … not found in dist". Der zweite Start nach rund zehn Sekunden klappt. Ein Assistent, der schreibt und sofort startet (so im Prompt-Ablauf vorgesehen), läuft damit gegen einen Fehler. → **Behoben in 3.2.0-beta.15** (PR #46): `start_script`/`restart_script` kompilieren ein `.ts` vorher selbst, wenn `dist` fehlt oder älter als die Quelle ist; live bestätigt (siehe Nachtrag unten).
+2. **Typcheck dauert 1,1–1,6 s** auf PROD (Erwartung im Plan: < 1 s) — beobachten.
+3. **`stop_script` antwortet sofort "stopped"**, `list_scripts` zeigt das Skript noch rund 3 s als "running" (Worker wird nach dem Aufräumen beendet; ohne `ha.onStop` und mit offenen Timern Log-Warnung "did not stop gracefully — force-killing"). Kein Fehler, aber für einen Assistenten, der direkt danach den Status liest, überraschend.
+4. Das Arbeitsverzeichnis des Skript-Repos von PROD enthält viele nicht committete Änderungen des Nutzers (geänderte und gelöschte Skripte). Die Snapshots der MCP-Schreibvorgänge schützen sie; hier nur zur Kenntnis.
+
+**Offen (braucht den Nutzer oder eine Dev-Instanz):** Claude-Desktop-Punkte (Installation, Prompts im Menü, Token-Rotation, Maintainer-Verhalten), Port in der Add-on-Konfiguration, Ingress-HTTPS/Zwischenablage, 429-Sperre und IP-Allowlist, Oberfläche (Settings-Panel, Tab MCP, Expert-Mode-Tabs, Editor mit Monaco), Backup ohne `mcp.json` (am 29.10. geprüft), Verhalten bei HA-Trennung, `@npm`-Installation beim ersten Start, TS-Syntaxfehler im System-Log, Typcheck mit falschem Entity-Namen, RAM/CPU im Leerlauf, Webhook-Regression.
+
+### 2026-12-06 — Nachtrag: Beta 3.2.0-beta.15 auf PROD (Stand `858cc1c`)
+
+- ✅ **Befund 1 behoben und live bestätigt:** dreimal ein neues `.ts` per `write_script` geschrieben und im selben Moment `start_script` aufgerufen → jedes Mal "is running", Status nach 2,5 s "running" (mit beta.14 schlug das fehl). Außerdem `edit_script` auf einem laufenden `.ts` und sofort `restart_script` → die neue Version läuft (Log zeigt den geänderten Text). Alle Test-Skripte danach gelöscht, nichts übrig.
+- Nach dem Update (Supervisor, beta.14 → beta.15) laufen 23 von 28 Skripten wie zuvor, `initialize` meldet 3.2.0-beta.15.
+- ⏳ **Noch nicht beobachtet:** der Replay verpasster Zustandsänderungen nach einem HA-Neustart (seit beta.14 auf PROD, im Log erscheint "Replayed N state change(s) missed while disconnected"). Braucht einen HA-Neustart, bei dem sich zwischendurch etwas ändert.
+
+### 2026-12-06 — Claude Desktop, Beta 3.2.0-beta.15 auf PROD (Testprompt in neuem Chat, Skript `zz_claude_demo.ts`)
+
+Abgleich der Tabelle von Claude Desktop mit dem Server (Git-Commits, Log, Feedback-Speicher): alle sieben `mcp:`-Commits (create, write_card, Intervall 30→60 s, Top-Level-await, Korrektur, Snapshot, delete) passen zu den berichteten Aufrufen; nach dem Löschen bleibt nichts übrig (Skript, Karte, Notizen). Claude Desktop hat **vor** dem ersten `write_script` von selbst `get_api_reference` (authoring, cards) gelesen — die Server-Anweisungen greifen.
+
+- ✅ Erweiterung installiert, Tools sichtbar (als nachladbare Werkzeuge), Lesen/Schreiben/Ändern/Starten/Notizen/Löschen funktionieren; Top-Level-`await` meldet TS1309, Claude behebt es und der Typcheck ist danach sauber.
+- ✅ **Maintainer-Modus:** Claude hat über `jsa_feedback` genau eine Notiz abgelegt (Art docs, zu `ha.getStateValue`) und sie bis zur Selbstauskunft nicht erwähnt ("still", Zähler 1 liegt unter der Schwelle; `told: no`).
+- ⚠️ **Prompts und Ressourcen sind in dieser Claude-Desktop-Version weiterhin nicht sichtbar** (wie am 29.10.); die Doku-Kopiertexte in `docs/guide/mcp.md` bleiben nötig.
+- ⏳ Nicht geprüft: Eintrag der Aufrufe im Dev-Tools-Tab **MCP** (nicht berichtet), der 60-s-Takt über mehrere Ticks (Skript lief nur rund 20 s), Karte als eigener Schritt (Karte wurde mit dem Skript angelegt und gelöscht).
+
+**Befunde:**
+
+1. **Doku-Fehler `ha.getStateValue`:** die Funktion wandelt `'on'`/`'off'` in `true`/`false` und Zahlen in Zahlen um (Typen und `worker-wrapper` sind eindeutig), der Authoring-Guide sagt das nicht, und das Beispiel in `API_REFERENCE.md` (`ha.getStateValue('group.living_room_lights') === 'off'`) kann nie wahr werden. Offen: Doku korrigieren.
+2. **Installation der `.mcpb` in der neuen Oberfläche:** Einstellungen → Desktop-App → Verwalten (neben Erweiterungen) → Erweiterte Einstellungen → Erweiterung installieren…; ein Doppelklick auf die Datei ging nicht. Der Hinweis im JSA-Panel ("double-click it") ist für diese Version falsch. Offen: Text im Panel (de/en) und `mcp.md` anpassen.
+3. **Endpunkt in der `.mcpb`:** das Panel nimmt den Hostnamen aus der Adresszeile (`window.location.hostname`), solange keine externe URL gesetzt ist. Wer JSA über eine Domain oder einen Tunnel öffnet, bekommt einen Endpunkt, den die Erweiterung nicht erreicht (Meldung "Verbindung zum Erweiterungs-Server nicht möglich"); mit der IP funktioniert es. Offen: Fehlersuche in `mcp.md`.
