@@ -19,6 +19,9 @@
 > **New in 3.2 — let an AI assistant work with your scripts.** JS Automations is now an **MCP server**: Claude Desktop (or any MCP client) can read your scripts and logs, find out why something does not run and — only if you allow it — write and restart scripts, or only propose changes that you confirm in your script list. It is off by default and every tool has its own switch. [Get started with the MCP guide](https://github.com/rocklobster42195/ha-js_automations_addon/blob/main/docs/guide/mcp.md).
 
 > [!TIP]
+> **Try the 3.3 beta — the add-on reports its own health.** New on the _JS Automations_ device in Home Assistant: running scripts, scripts with errors, a **Problem** sensor to notify on and whether an update is available. Changed host ports for webhooks and MCP are shown correctly, and there are many fixes under the hood. Look for **"JS Automations (Beta)"** in the Add-on Store and stop the stable add-on first ([how stable and beta coexist](https://github.com/rocklobster42195/ha-js_automations_addon/blob/main/js_automations_beta/README.md)). Feedback is very welcome: [open an issue](https://github.com/rocklobster42195/ha-js_automations_addon/issues).
+
+> [!TIP]
 > **API Reference:** Complete reference for all `ha` methods → [API Reference](https://github.com/rocklobster42195/ha-js_automations_addon/blob/main/docs/API_REFERENCE.md)
 
 > **Script Library:** Browse and import ready-to-use scripts → [ha-jsa-library](https://rocklobster42195.github.io/ha-jsa-library/)
@@ -74,7 +77,7 @@ Simple triggers are often best left as YAML automations. Reach for JS Automation
 
 **Data and safety**
 
-- **Health entities** — The add-on reports itself on the _JS Automations_ device in Home Assistant: running scripts, scripts with errors, CPU and RAM use, the connection to Home Assistant, whether a newer version is available, and a `Problem` sensor you can trigger a notification on (needs MQTT).
+- **Health entities (3.3 beta)** — The add-on reports itself on the _JS Automations_ device in Home Assistant: running scripts, scripts with errors, CPU and RAM use, the connection to Home Assistant, whether a newer version is available, and a `Problem` sensor you can trigger a notification on (needs MQTT).
 - **Persistent Store & Secrets** — Share data between scripts or survive reboots with `ha.store` and `ha.persistent()`. Values can be marked as secrets, shared per script, and optionally encrypted at rest.
 - **Capability Transparency** — Scripts declare `@permission network`, `@permission fs:write`, etc. in their header. The script list shows capability badges, warns about undeclared usage, and can enforce permissions at runtime. See the [Security model](https://github.com/rocklobster42195/ha-js_automations_addon/blob/main/docs/guide/security.md).
 
