@@ -242,17 +242,11 @@ export function createCardEditRuntime(win: any, meta: CardEditMeta) {
       if (n.localName === 'style') n.disabled = true;
       else n.hidden = true;
     }
-    if (inst.ownHidden) {
-      host.removeAttribute('hidden');
-      host.style.display = inst.prevDisplay;
-    }
+    if (inst.ownHidden) unmark(inst);
     try {
       return isHidden(host);
     } finally {
-      if (inst.ownHidden) {
-        host.hidden = true;
-        host.style.display = 'none';
-      }
+      if (inst.ownHidden) mark(inst);
       for (const n of own) {
         if (n.localName === 'style') n.disabled = false;
         else n.hidden = false;
@@ -277,23 +271,35 @@ export function createCardEditRuntime(win: any, meta: CardEditMeta) {
     }
   }
 
+  /** Sets our marks on the host: the hidden attribute and, unless the card set it itself, the inline display. */
+  function mark(inst: any): void {
+    inst.host.hidden = true;
+    if (inst.ownDisplay) inst.host.style.display = 'none';
+  }
+
+  /** Takes our marks back. The card's own inline display:none stays. */
+  function unmark(inst: any): void {
+    inst.host.removeAttribute('hidden');
+    if (inst.ownDisplay) inst.host.style.display = inst.prevDisplay;
+  }
+
   /**
-   * Mirrors the visibility onto the host and reports it. A host the card has already hidden
-   * itself (hidden attribute / inline display:none) is left alone, only the report is added.
+   * Mirrors the visibility onto the host and reports it. Home Assistant decides by the hidden
+   * attribute, so a card that only set an inline display:none gets the attribute added. A host
+   * that already carries the attribute is left alone, only the report is added.
    */
   function applyVisibility(inst: any, visible: boolean): void {
     const host = inst.host;
     if (visible) {
       if (inst.ownHidden) {
-        host.removeAttribute('hidden');
-        host.style.display = inst.prevDisplay;
+        unmark(inst);
         inst.ownHidden = false;
       }
-    } else if (!inst.ownHidden && !host.hidden && host.style.display !== 'none') {
+    } else if (!inst.ownHidden && !host.hidden) {
       inst.prevDisplay = host.style.display;
-      host.hidden = true;
-      host.style.display = 'none';
+      inst.ownDisplay = host.style.display !== 'none';
       inst.ownHidden = true;
+      mark(inst);
     }
     report(inst, visible);
   }
@@ -372,6 +378,7 @@ export function createCardEditRuntime(win: any, meta: CardEditMeta) {
         shownLang: null,
         // visibility state: what we set on the host, what Home Assistant was told last
         ownHidden: false,
+        ownDisplay: false,
         prevDisplay: '',
         reported: true,
         firing: false,
@@ -450,8 +457,7 @@ export function createCardEditRuntime(win: any, meta: CardEditMeta) {
     host.removeEventListener('card-visibility-changed', inst.onVisibility);
     inst.listening = false;
     if (inst.ownHidden) {
-      host.removeAttribute('hidden');
-      host.style.display = inst.prevDisplay;
+      unmark(inst);
       inst.ownHidden = false;
     }
     inst.reported = true;

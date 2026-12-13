@@ -456,6 +456,67 @@ describe('card-edit-runtime (real browser)', () => {
       expect(hui.fired).to.deep.equal([false, true]);
     });
 
+    it('collapses the frame of a card that hides itself by inline display, and brings it back', async () => {
+      const rt = createCardEditRuntime(window, META);
+      const tag = `jsa-test-card-${++counter}`;
+      class InlineDisplay extends HTMLElement {
+        hidden_ = true;
+        constructor() {
+          super();
+          this.attachShadow({ mode: 'open' }).innerHTML = '<div style="height:20px">x</div>';
+        }
+        connectedCallback() {
+          this.render();
+        }
+        render() {
+          this.style.display = this.hidden_ ? 'none' : '';
+        }
+      }
+      rt.installDefineHook();
+      customElements.define(tag, InlineDisplay);
+      const { hui, card } = mountInFakeHuiCard(tag);
+      await settle();
+      expect(hui.hidden).to.be.true;
+      expect(card.isConnected).to.be.false;
+
+      card.hidden_ = false;
+      card.render();
+      await settle();
+      expect(hui.hidden).to.be.false;
+      expect(card.isConnected).to.be.true;
+      expect(card.hidden).to.be.false;
+
+      card.hidden_ = true;
+      card.render();
+      await settle();
+      expect(hui.hidden).to.be.true;
+      expect(card.style.display).to.equal('none');
+      expect(hui.fired).to.deep.equal([false, true, false]);
+    });
+
+    it('shows the placeholder in edit mode for a card that hides itself by inline display', async () => {
+      const rt = createCardEditRuntime(window, META);
+      const tag = `jsa-test-card-${++counter}`;
+      class InlineDisplay extends HTMLElement {
+        constructor() {
+          super();
+          this.attachShadow({ mode: 'open' }).innerHTML = '<div style="height:20px">x</div>';
+        }
+        connectedCallback() {
+          this.style.display = 'none';
+        }
+      }
+      rt.installDefineHook();
+      customElements.define(tag, InlineDisplay);
+      const { card } = mount(tag, 'hui-card-options');
+      await settle();
+      expect(placeholder(card)).to.exist;
+      expect(getComputedStyle(card).display).to.equal('block');
+      expect(card.getBoundingClientRect().height).to.be.greaterThan(0);
+      // The card's own inline style is left as it is
+      expect(card.style.display).to.equal('none');
+    });
+
     it('wakes a removed card when the edit mode is switched by replaceState (no event), then hides it again', async function () {
       this.timeout(6000);
       const { tag } = defineCard();
