@@ -80,7 +80,7 @@ test('@expose switch: discovery, state and protection; running means ON', async 
   s.workerManager.workers.set('Living Room.js', {});
   await s.watcher.processScript(file);
 
-  const [topic, payload] = s.published.find(([t2, p]) => p !== '');
+  const [topic, payload] = s.published.find(([, p]) => p !== '');
   assert.equal(topic, 'homeassistant/switch/jsa_switch_living_room/config');
   assert.equal(payload.command_topic, 'jsa/switch/living_room/set');
   assert.equal(payload.device.name, 'Living');
