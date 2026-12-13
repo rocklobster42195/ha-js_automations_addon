@@ -1,3 +1,19 @@
+## [3.3.0-beta.1] - 2026-12-13
+
+- fix(mqtt): do not unsubscribe a topic that JSA, the monitor or another script still needs
+- test: drop an unused variable
+- test: kernel reconnect, script exit and HA event routing
+- test: script watcher reactions to added, changed and deleted files
+- test: MQTT manager against a stand-in client
+- test: ask the system for a free port instead of guessing one that may be reserved
+- fix(ha): connect() fails on a rejected token or an early close, one failing listener no longer hides an event
+- test: HA connection against a fake websocket, scripts in real worker threads
+- fix(ports): name the real MCP port in the endpoint hint; warn about an unpublished webhook port even with an external URL
+- docs(readme): announce the 3.3 beta
+- docs: hand-written 3.3.0-beta.0 changelog entry
+
+---
+
 ## [3.3.0-beta.0] - 2026-12-12
 
 - **The add-on reports its own health** on the _JS Automations_ device (needs MQTT): `Scripts Running`, `Scripts With Errors` (file names as attribute), `Problem` (on when a script crashed or Safe Mode is active, made for a notification), `Home Assistant Connection` and a read-only `Update` entity
