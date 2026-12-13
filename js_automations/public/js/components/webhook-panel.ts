@@ -380,14 +380,21 @@ export class WebhookPanel extends LitElement {
     return html`
       ${mdiStylesheetLink}
       ${
-        !this._published && !this._externalUrl
-          ? html`<div class="wh-hint">
-              ${this._t(
-                'devtools.webhook_not_published',
-                'Port 3001 is not published, so webhooks cannot be reached from outside. In Home Assistant open the add-on → Configuration → Network and enter a port for 3001.'
-              )}
+        this._published
+          ? nothing
+          : html`<div class="wh-hint">
+              ${
+                this._externalUrl
+                  ? this._t(
+                      'devtools.webhook_not_published_external',
+                      'Port 3001 is not published. Your external URL only works if its proxy reaches the add-on from inside Home Assistant; a proxy or port forward that points at the Home Assistant host gets no connection. In Home Assistant open the add-on → Configuration → Network and enter a port for 3001.'
+                    )
+                  : this._t(
+                      'devtools.webhook_not_published',
+                      'Port 3001 is not published, so webhooks cannot be reached from outside. In Home Assistant open the add-on → Configuration → Network and enter a port for 3001.'
+                    )
+              }
             </div>`
-          : nothing
       }
       <div class="wh-list">
         ${

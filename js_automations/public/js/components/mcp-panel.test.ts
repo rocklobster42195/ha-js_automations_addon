@@ -69,6 +69,13 @@ describe('mcp-panel', () => {
     delete window.confirmDialog;
   });
 
+  it('names the port actually in use in the endpoint hint, not the default', async () => {
+    const el = await mount({ port: 3102 });
+    expect(text(el)).to.contain('http://<IP>:3102');
+    expect(text(el)).to.contain('Do not expose port 3102');
+    expect(text(el)).to.not.contain('3002');
+  });
+
   it('shows the running state, the derived endpoint and a masked token', async () => {
     const el = await mount();
     expect(text(el)).to.contain('running on port 3002');
