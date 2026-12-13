@@ -6,7 +6,8 @@ const path = require('node:path');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
 
-const PORT = 20000 + Math.floor(Math.random() * 20000);
+const freePort = require('./helpers/free-port');
+const PORT = freePort();
 process.env.JSA_MCP_PORT = String(PORT);
 const McpManager = require('../js_automations/core/mcp-manager.js');
 const GitManager = require('../js_automations/core/git-manager.js');

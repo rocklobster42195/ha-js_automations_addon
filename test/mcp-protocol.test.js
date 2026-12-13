@@ -9,7 +9,8 @@ const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/cli
 const { z } = require('zod');
 
 // The port is read when the module loads, so choose it first (parallel test files must not collide).
-const PORT = 20000 + Math.floor(Math.random() * 20000);
+const freePort = require('./helpers/free-port');
+const PORT = freePort();
 process.env.JSA_MCP_PORT = String(PORT);
 const McpManager = require('../js_automations/core/mcp-manager.js');
 const { McpProtocol } = require('../js_automations/core/mcp-protocol.js');

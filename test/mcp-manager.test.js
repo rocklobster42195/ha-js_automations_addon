@@ -6,7 +6,8 @@ const path = require('node:path');
 const net = require('node:net');
 
 // The port is read when the module loads, so choose it first (parallel test files must not collide).
-const PORT = 20000 + Math.floor(Math.random() * 20000);
+const freePort = require('./helpers/free-port');
+const PORT = freePort();
 process.env.JSA_MCP_PORT = String(PORT);
 const McpManager = require('../js_automations/core/mcp-manager.js');
 

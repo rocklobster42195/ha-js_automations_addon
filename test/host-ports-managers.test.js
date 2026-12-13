@@ -4,7 +4,8 @@ const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 
-const MCP_PORT = 20000 + Math.floor(Math.random() * 20000);
+const freePort = require('./helpers/free-port');
+const MCP_PORT = freePort();
 process.env.JSA_MCP_PORT = String(MCP_PORT);
 process.env.SUPERVISOR_TOKEN = 'tok';
 const hostPorts = require('../js_automations/core/host-ports');
