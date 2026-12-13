@@ -59,6 +59,9 @@ interface EntityConfig {
   json_attributes_topic?: string;
 }
 
+/** JSA's own subscription: the command topics of its switches, buttons, selects and so on. */
+const COMMAND_TOPICS = 'jsa/#';
+
 /**
  * MqttManager handles the connection to the MQTT broker and manages
  * communication for Home Assistant MQTT Discovery.
@@ -280,7 +283,7 @@ class MqttManager extends EventEmitter {
         this.publish(this.statusTopic, 'online', { retain: true });
 
         // Subscribe to all inbound JSA topics (command topics for switch/button/select/number/text entities)
-        this.client!.subscribe('jsa/#', (err) => {
+        this.client!.subscribe(COMMAND_TOPICS, (err) => {
           if (err) this.logManager.add('error', 'System', `[MQTT] Failed to subscribe to jsa/#: ${err.message}`);
           else this.logManager.add('debug', 'System', '[MQTT] Subscribed to jsa/#');
         });
@@ -537,8 +540,7 @@ class MqttManager extends EventEmitter {
     const sub = this._rawSubscriptions.get(subscriptionId);
     if (!sub) return;
     this._rawSubscriptions.delete(subscriptionId);
-    const stillNeeded = [...this._rawSubscriptions.values()].some((s) => s.topic === sub.topic);
-    if (!stillNeeded && this.client && this.isConnected) {
+    if (!this._isTopicNeeded(sub.topic) && this.client && this.isConnected) {
       this.client.unsubscribe(sub.topic);
     }
   }
@@ -586,7 +588,17 @@ class MqttManager extends EventEmitter {
   stopMonitoring(): void {
     if (!this._monitoring) return;
     this._monitoring = false;
-    if (this.client && this.isConnected) this.client.unsubscribe('#');
+    if (!this._isTopicNeeded('#') && this.client && this.isConnected) this.client.unsubscribe('#');
+  }
+
+  /**
+   * All subscriptions share one broker connection, where unsubscribing a topic removes it for everyone. So a topic
+   * is only given up when neither a script, nor the monitor, nor JSA itself still uses it.
+   */
+  private _isTopicNeeded(topic: string): boolean {
+    if (topic === COMMAND_TOPICS) return true;
+    if (topic === '#' && this._monitoring) return true;
+    return [...this._rawSubscriptions.values()].some((s) => s.topic === topic);
   }
 
   private _handleIncomingMessage(topic: string, message: string): void {

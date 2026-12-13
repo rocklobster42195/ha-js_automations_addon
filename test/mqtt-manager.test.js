@@ -209,27 +209,30 @@ test('changed settings reconnect, switching MQTT off disconnects', async (t) => 
   assert.equal(manager.client, null);
 });
 
-test(
-  "a script that unsubscribes jsa/# does not take JSA's own command subscription with it",
-  { todo: 'unsubscribeRaw removes the topic from the broker although JSA itself needs it' },
-  async (t) => {
-    const { manager, connect } = setup(t);
-    const client = await connect();
-    manager.subscribeRaw('1', 'jsa/#', 'spy.js', () => {});
-    manager.unsubscribeAllRawByScript('spy.js');
-    assert.ok(client.active().includes('jsa/#'), 'commands for exposed switches must keep arriving');
-  }
-);
+test("a script that unsubscribes jsa/# does not take JSA's own command subscription with it", async (t) => {
+  const { manager, connect } = setup(t);
+  const client = await connect();
+  manager.subscribeRaw('1', 'jsa/#', 'spy.js', () => {});
+  manager.unsubscribeAllRawByScript('spy.js');
+  assert.ok(client.active().includes('jsa/#'), 'commands for exposed switches must keep arriving');
+});
 
-test(
-  'closing the MQTT monitor keeps a script subscription to "#" alive',
-  { todo: 'stopMonitoring unsubscribes "#" even when a script subscribed to it' },
-  async (t) => {
-    const { manager, connect } = setup(t);
-    const client = await connect();
-    manager.subscribeRaw('1', '#', 'logger.js', () => {});
-    manager.startMonitoring();
-    manager.stopMonitoring();
-    assert.ok(client.active().includes('#'));
-  }
-);
+test('closing the MQTT monitor keeps a script subscription to "#" alive', async (t) => {
+  const { manager, connect } = setup(t);
+  const client = await connect();
+  manager.subscribeRaw('1', '#', 'logger.js', () => {});
+  manager.startMonitoring();
+  manager.stopMonitoring();
+  assert.ok(client.active().includes('#'));
+});
+
+test('a script leaving "#" keeps the open monitor, and the topic goes once nobody needs it', async (t) => {
+  const { manager, connect } = setup(t);
+  const client = await connect();
+  manager.startMonitoring();
+  manager.subscribeRaw('1', '#', 'logger.js', () => {});
+  manager.unsubscribeAllRawByScript('logger.js');
+  assert.ok(client.active().includes('#'), 'the monitor is still open');
+  manager.stopMonitoring();
+  assert.ok(!client.active().includes('#'));
+});
