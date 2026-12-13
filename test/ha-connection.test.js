@@ -236,54 +236,46 @@ test('the watchdog drops a connection that has gone silent', async (t) => {
   assert.equal(client.isReady, false);
 });
 
-test(
-  'connect fails when Home Assistant rejects the token',
-  { todo: 'auth_invalid is not handled: the promise never settles and nothing is logged' },
-  async (t) => {
-    const ha = await fakeHa(t);
-    const client = ha.connector('wrong');
-    const outcome = await Promise.race([
-      client.connect().then(
-        () => 'resolved',
-        () => 'rejected'
-      ),
-      wait(300).then(() => 'pending'),
-    ]);
-    assert.equal(outcome, 'rejected');
-  }
-);
+const outcomeOf = (promise) =>
+  Promise.race([
+    promise.then(
+      () => 'resolved',
+      (e) => e.message
+    ),
+    wait(300).then(() => 'pending'),
+  ]);
 
-test(
-  'connect fails when the socket is closed before authentication',
-  { todo: 'a clean close before auth_ok leaves the promise pending; only an error rejects it' },
-  async (t) => {
-    const ha = await fakeHa(t, { onConnect: (socket) => socket.close() });
-    const client = ha.connector();
-    const outcome = await Promise.race([
-      client.connect().then(
-        () => 'resolved',
-        () => 'rejected'
-      ),
-      wait(300).then(() => 'pending'),
-    ]);
-    assert.equal(outcome, 'rejected');
-  }
-);
+test('connect fails when Home Assistant rejects the token, and says so', async (t) => {
+  const ha = await fakeHa(t);
+  const client = ha.connector('wrong');
+  assert.match(await outcomeOf(client.connect()), /rejected the access token: Invalid access token/);
+  assert.equal(client.isReady, false);
+});
 
-test(
-  'a listener that throws does not keep a live event from the other listeners',
-  { todo: 'live events are not isolated per listener, replayed ones are' },
-  async (t) => {
-    const ha = await fakeHa(t);
-    const client = ha.connector();
-    let reached = false;
-    client.subscribeToEvents(() => {
-      throw new Error('boom');
-    });
-    client.subscribeToEvents(() => (reached = true));
-    await client.connect();
-    ha.sendAll(event('sensor.x', '1'));
-    await wait(100);
-    assert.equal(reached, true);
-  }
-);
+test('connect fails when the socket is closed before authentication', async (t) => {
+  const ha = await fakeHa(t, { onConnect: (socket) => socket.close() });
+  assert.match(await outcomeOf(ha.connector().connect()), /closed the connection before it was established/);
+});
+
+test('connect fails when the socket is closed after authentication but before the states arrive', async (t) => {
+  const ha = await fakeHa(t, {
+    reply: (msg) => {
+      if (msg.type !== 'get_states') return false;
+      setTimeout(() => ha.sockets.at(-1).close(), 10);
+    },
+  });
+  assert.match(await outcomeOf(ha.connector().connect()), /closed the connection/);
+});
+
+test('a listener that throws does not keep a live event from the other listeners', async (t) => {
+  const ha = await fakeHa(t);
+  const client = ha.connector();
+  let reached = false;
+  client.subscribeToEvents(() => {
+    throw new Error('boom');
+  });
+  client.subscribeToEvents(() => (reached = true));
+  await client.connect();
+  ha.sendAll(event('sensor.x', '1'));
+  await until(() => reached);
+});

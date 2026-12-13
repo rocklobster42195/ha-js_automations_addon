@@ -152,13 +152,15 @@ class HAConnector {
         this._lastMessageAt = Date.now();
         try {
           const msg = JSON.parse(data.toString());
-          this.handleMessage(msg, resolve);
+          this.handleMessage(msg, resolve, reject);
         } catch (e) {
           /* ignore malformed message */
         }
       });
       ws.on('error', (err) => reject(err));
       ws.on('close', () => {
+        // Settles an attempt that never got through (no-op once connected): HA may close without an error.
+        reject(new Error('Home Assistant closed the connection before it was established'));
         if (this.ws !== ws) return;
         this._stopWatchdog();
         this.isReady = false;
@@ -195,7 +197,21 @@ class HAConnector {
     this._watchdog = null;
   }
 
-  private handleMessage(msg: Record<string, any>, resolve: () => void): void {
+  /** One failing listener must not keep an event from the others. */
+  private _notifyListeners(event: HAEvent): void {
+    this.eventListeners.forEach((cb) => {
+      try {
+        cb(event);
+      } catch (e) {
+        console.error(
+          `❌ Listener for ${event.event_type} ${event.data?.entity_id ?? ''} failed:`,
+          (e as Error).message
+        );
+      }
+    });
+  }
+
+  private handleMessage(msg: Record<string, any>, resolve: () => void, reject: (err: Error) => void): void {
     if (msg.type === 'auth_required') {
       this.send({ type: 'auth', access_token: this.token });
     } else if (msg.type === 'auth_ok') {
@@ -204,13 +220,16 @@ class HAConnector {
       this._startWatchdog();
       this.subscribeEvents();
       this.fetchInitialStates().then(resolve);
+    } else if (msg.type === 'auth_invalid') {
+      // Without this the attempt stays open and the log never says why nothing connects.
+      reject(new Error(`Home Assistant rejected the access token${msg.message ? `: ${msg.message}` : ''}`));
     } else if (msg.type === 'event') {
       if (msg.event.event_type === 'state_changed') {
         const { entity_id, new_state } = msg.event.data;
         if (new_state) this.states[entity_id] = new_state;
         else delete this.states[entity_id];
       }
-      this.eventListeners.forEach((cb) => cb(msg.event));
+      this._notifyListeners(msg.event);
     }
   }
 
@@ -258,13 +277,7 @@ class HAConnector {
           synthetic: true,
         };
         replayed++;
-        this.eventListeners.forEach((cb) => {
-          try {
-            cb(event);
-          } catch (e) {
-            console.error(`❌ State replay listener failed for ${entity_id}:`, (e as Error).message);
-          }
-        });
+        this._notifyListeners(event);
       }
       if (i + REPLAY_BATCH_SIZE < changed.length) await new Promise((r) => setImmediate(r));
     }
