@@ -1,16 +1,10 @@
 ## [3.3.0-beta.1] - 2026-12-13
 
-- fix(mqtt): do not unsubscribe a topic that JSA, the monitor or another script still needs
-- test: drop an unused variable
-- test: kernel reconnect, script exit and HA event routing
-- test: script watcher reactions to added, changed and deleted files
-- test: MQTT manager against a stand-in client
-- test: ask the system for a free port instead of guessing one that may be reserved
-- fix(ha): connect() fails on a rejected token or an early close, one failing listener no longer hides an event
-- test: HA connection against a fake websocket, scripts in real worker threads
-- fix(ports): name the real MCP port in the endpoint hint; warn about an unpublished webhook port even with an external URL
-- docs(readme): announce the 3.3 beta
-- docs: hand-written 3.3.0-beta.0 changelog entry
+- Fix: when Home Assistant rejects the access token or closes the connection too early, the log now says why instead of only "Attempting to reconnect"
+- Fix: one part of the add-on failing on a Home Assistant event no longer keeps that event from the rest
+- Fix: a script that unsubscribes `jsa/#` with `ha.mqtt` no longer stops `@expose` switches from reacting; closing the MQTT monitor no longer ends a script's subscription to `#`
+- Fix: the MCP panel names the host port actually in use in its hint; the Webhook panel also warns about an unpublished port 3001 when an external URL is set
+- Many new tests for the connection, workers, MQTT, the file watcher and the kernel
 
 ---
 
