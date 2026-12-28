@@ -5,6 +5,7 @@ const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
+const { simpleGit } = require('simple-git');
 const GitManager = require('../js_automations/core/git-manager.js');
 
 function setup(t, logs = []) {
@@ -98,6 +99,13 @@ test('the token travels in an Authorization header scoped to the host, never in 
       'http.https://git.example.org:8443/.extraHeader='
     )
   );
+});
+
+test('simple-git accepts every config key of the remote options, also in strict mode', async () => {
+  const url = 'https://127.0.0.1:1/x.git';
+  // Strict mode is the default of the next simple-git major: a key that is not allowed fails before git runs.
+  const remote = simpleGit({ ...GitManager.remoteGitOptions(url, 'secret-token'), strict: true });
+  await assert.rejects(remote.listRemote([url]), /unable to access/);
 });
 
 test('a failed push reports the reason without leaking the token', async (t) => {

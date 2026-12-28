@@ -398,6 +398,14 @@ class GitManager extends EventEmitter {
     return config;
   }
 
+  /**
+   * simple-git options for a throw-away instance that talks to the remote. simple-git only passes config keys it
+   * knows to be harmless; any other key has to be named here (a warning today, blocked from its next major on).
+   */
+  static remoteGitOptions(repoUrl: string, token: string): { config: string[]; allowConfig: string[] } {
+    return { config: GitManager.buildAuthConfig(repoUrl, token), allowConfig: ['http.followRedirects'] };
+  }
+
   /** git's own auth-failure messages routinely echo the remote URL verbatim — which used to embed the
    * token (see buildAuthConfig() above). Error messages get surfaced to the UI (status-bar
    * tooltip, settings alert) and written to the persisted log, so the raw token must never reach
@@ -423,7 +431,7 @@ class GitManager extends EventEmitter {
       // A throw-away instance: the credentials must not stay on the long-lived one that also runs commit().
       const remote = simpleGit({
         baseDir: this.scriptsDir,
-        config: GitManager.buildAuthConfig(settings.git_repo_url, settings.git_token || ''),
+        ...GitManager.remoteGitOptions(settings.git_repo_url, settings.git_token || ''),
       });
       await remote.push([settings.git_repo_url, `HEAD:refs/heads/${branch}`]);
       await this.git.raw(['update-ref', PUSHED_REF, 'HEAD']);
@@ -452,7 +460,7 @@ class GitManager extends EventEmitter {
   static async testGitConnection(repoUrl: string, token: string): Promise<GitResult> {
     if (!repoUrl) return { success: false, error: 'No repository URL configured' };
     try {
-      await simpleGit({ config: GitManager.buildAuthConfig(repoUrl, token) }).listRemote([repoUrl]);
+      await simpleGit(GitManager.remoteGitOptions(repoUrl, token)).listRemote([repoUrl]);
       return { success: true };
     } catch (e) {
       return { success: false, error: GitManager.redactToken((e as Error).message, token) };
