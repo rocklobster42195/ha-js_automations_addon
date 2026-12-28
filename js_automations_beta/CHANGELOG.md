@@ -1,3 +1,19 @@
+## [3.3.0-beta.2] - 2026-12-28
+
+- fix(deps): update hono and use minimatch 11 under readdir-glob and webdav
+- fix(git): allow http.followRedirects explicitly for simple-git
+- docs: note the stricter cron ranges in the 3.3.0 changelog
+- fix(deps): use parse5 8.1.1 under jsdom to close GHSA-wp8c-jm64-5g84
+- Merge pull request #59 from rocklobster42195/dependabot/npm_and_yarn/minor-and-patch-6d6e4b48a6
+- build(deps): bump the minor-and-patch group across 1 directory with 11 updates
+- docs: draft the 3.3.0 changelog entry
+- build(deps): remove unused home-assistant-js-websocket
+- fix(connection): invalid JSON from Home Assistant no longer ends the add-on
+- fix(cards): collapse the frame of cards that hide themselves via inline display
+- docs: hand-written 3.3.0-beta.1 changelog entry
+
+---
+
 ## [3.3.0-beta.1] - 2026-12-13
 
 - Fix: when Home Assistant rejects the access token or closes the connection too early, the log now says why instead of only "Attempting to reconnect"
