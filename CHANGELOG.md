@@ -44,6 +44,7 @@ On the _JS Automations_ device (needs MQTT):
 **Maintenance**
 
 - Dependencies updated, no open critical or high advisories in the shipped packages
+- Cron expressions are checked more strictly: a range must stay within the valid values, so `0-60/7` is now refused. Use `0-59/7` or `*/7` in `ha.schedule()` and for the backup schedule
 - Many new tests for the connection, workers, MQTT, the file watcher, the kernel, logs, backup and restore
 
 ---
