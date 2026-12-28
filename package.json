@@ -81,6 +81,12 @@
   "overrides": {
     "jsdom": {
       "parse5": "^8.1.1"
+    },
+    "readdir-glob": {
+      "minimatch": "^11.0.12"
+    },
+    "webdav": {
+      "minimatch": "^11.0.12"
     }
   }
 }
