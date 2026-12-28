@@ -77,5 +77,10 @@
     "playwright": "^1.66.1",
     "prettier": "^3.10.3",
     "sinon": "^22.1.0"
+  },
+  "overrides": {
+    "jsdom": {
+      "parse5": "^8.1.1"
+    }
   }
 }
