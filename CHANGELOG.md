@@ -1,5 +1,51 @@
 <!-- NEXT -->
 
+feat: the add-on reports its own health to Home Assistant, plus many fixes for entities, connection and MQTT
+
+### Everything in Its Right Place
+
+A release about things being where you expect them. JS Automations now tells Home Assistant how it is doing, so a crashed script can send you a notification. The panels show the ports you actually configured, and your `@expose` switches and buttons stay put across restarts. Under the hood, the parts that keep everything running got a lot of new tests, and the bugs those tests found are fixed.
+
+**Health entities**
+
+On the _JS Automations_ device (needs MQTT):
+
+- `Scripts Running` and `Scripts With Errors` (file names as attribute)
+- `Problem`: on when a script crashed or Safe Mode is active, made for a notification
+- `Home Assistant Connection`
+- a read-only `Update` entity
+
+**Ports**
+
+- Changed host ports for webhooks (3001) or MCP (3002) under add-on → Configuration → Network now show up correctly in the panels, hints and URLs, and a switched-off port is named as such
+- The Webhook panel warns about an unpublished port 3001, even when an external URL is set
+
+**Entities**
+
+- `@expose` switches and buttons are no longer removed and recreated on every start
+- Cleaning up old entities no longer removes entities of other scripts
+- Running scripts show as online again after an MQTT reconnect
+- A failing area lookup no longer aborts `ha.register()`
+- If you change the entity id of a `ha.register()` entity in Home Assistant, the log now says that it was set back and why (name, icon and area are kept). The add-on's own system entities may be renamed
+
+**Connection and MQTT**
+
+- If Home Assistant rejects the access token or closes the connection too early, the log now says why instead of only "Attempting to reconnect"
+- One part of the add-on failing on a Home Assistant event no longer keeps that event from the rest
+- A damaged message from Home Assistant can no longer stop the whole add-on
+- A script that unsubscribes `jsa/#` with `ha.mqtt` no longer stops `@expose` switches from reacting, and closing the MQTT monitor no longer ends a script's subscription to `#`
+
+**Logs, restore and permissions**
+
+- Log entries written while the log file is being saved are no longer lost on a stop
+- An aborted restore leaves no temporary folder behind
+- Capability detection no longer misses code after `//` inside a text
+
+**Maintenance**
+
+- Dependencies updated, no open critical or high advisories in the shipped packages
+- Many new tests for the connection, workers, MQTT, the file watcher, the kernel, logs, backup and restore
+
 ---
 
 ## [3.2.0] - 2026-12-06
