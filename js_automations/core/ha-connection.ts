@@ -87,6 +87,19 @@ const WATCHDOG_TIMEOUT_MS = 75000;
 // Synthetic state_changed events replayed per event-loop turn after a reconnect
 const REPLAY_BATCH_SIZE = 50;
 
+/**
+ * Parses a websocket frame, null if it is not a JSON object. For the one-off reply handlers: an exception
+ * thrown inside a 'message' listener is uncaught and would end the whole add-on.
+ */
+function parseFrame(data: WebSocket.RawData): Record<string, any> | null {
+  try {
+    const msg = JSON.parse(data.toString());
+    return msg && typeof msg === 'object' ? msg : null;
+  } catch {
+    return null;
+  }
+}
+
 class HAConnector {
   isAddon: boolean;
   storageDir: string;
@@ -293,14 +306,23 @@ class HAConnector {
 
   async fetchInitialStates(): Promise<void> {
     const id = this.msgId++;
+    const ws = this.ws!;
     this.send({ id, type: 'get_states' });
     return new Promise((res) => {
       const handler = (data: WebSocket.RawData): void => {
-        const m = JSON.parse(data.toString());
+        const m = parseFrame(data);
+        if (!m) {
+          // It may have been the states reply. Nothing else ends this wait, so drop the socket: that fails
+          // connect() and the kernel tries again.
+          console.error('❌ WebSocket: Received invalid JSON while fetching the states, reconnecting.');
+          ws.removeListener('message', handler);
+          ws.terminate();
+          return;
+        }
         if (m.id === id) {
           const results: HAState[] = m.result || [];
           console.log(`✅ WebSocket: Received ${results.length} initial states from HA.`);
-          this.ws!.removeListener('message', handler);
+          ws.removeListener('message', handler);
           // Resolve first: the replay must never be able to hold up connect()
           res();
           this._applyFetchedStates(results).catch((e) =>
@@ -308,7 +330,7 @@ class HAConnector {
           );
         }
       };
-      this.ws!.on('message', handler);
+      ws.on('message', handler);
     });
   }
 
@@ -330,8 +352,8 @@ class HAConnector {
     this.send({ id, type: 'config/entity_registry/list' });
     this._entityRegistryInFlight = new Promise<unknown[]>((resolve) => {
       const handler = (data: WebSocket.RawData): void => {
-        const msg = JSON.parse(data.toString());
-        if (msg.id === id) {
+        const msg = parseFrame(data);
+        if (msg?.id === id) {
           this.ws!.removeListener('message', handler);
           resolve(msg.result || []);
         }
@@ -356,8 +378,8 @@ class HAConnector {
     this.send({ id, type: 'config/device_registry/list' });
     return new Promise((resolve) => {
       const handler = (data: WebSocket.RawData): void => {
-        const msg = JSON.parse(data.toString());
-        if (msg.id === id) {
+        const msg = parseFrame(data);
+        if (msg?.id === id) {
           this.ws!.removeListener('message', handler);
           resolve(msg.result || []);
         }
@@ -380,8 +402,8 @@ class HAConnector {
     this.send({ id, type: 'config/config_entries/list' });
     return new Promise((resolve) => {
       const handler = (data: WebSocket.RawData): void => {
-        const msg = JSON.parse(data.toString());
-        if (msg.id === id) {
+        const msg = parseFrame(data);
+        if (msg?.id === id) {
           this.ws!.removeListener('message', handler);
           resolve(msg.result || []);
         }
@@ -405,8 +427,8 @@ class HAConnector {
     this.send({ id, type: 'config/entity_registry/update', entity_id: entityId, ...updates });
     return new Promise((resolve) => {
       const handler = (data: WebSocket.RawData): void => {
-        const msg = JSON.parse(data.toString());
-        if (msg.id === id) {
+        const msg = parseFrame(data);
+        if (msg?.id === id) {
           this.ws!.removeListener('message', handler);
           if (msg.success !== false) {
             resolve({ success: true });
@@ -452,8 +474,8 @@ class HAConnector {
     this.send({ id, type: 'config/entity_registry/remove', entity_id: entityId });
     return new Promise((resolve) => {
       const handler = (data: WebSocket.RawData): void => {
-        const msg = JSON.parse(data.toString());
-        if (msg.id === id) {
+        const msg = parseFrame(data);
+        if (msg?.id === id) {
           this.ws!.removeListener('message', handler);
           resolve(msg.success);
         }
@@ -737,7 +759,8 @@ class HAConnector {
       const out: HAMetadata = { areas: [], labels: [], language: 'en' };
       let c = 0;
       const h = (d: WebSocket.RawData): void => {
-        const m = JSON.parse(d.toString());
+        const m = parseFrame(d);
+        if (!m) return;
         if (m.id === idA) {
           out.areas = m.result || [];
           c++;
@@ -845,8 +868,8 @@ class HAConnector {
     this.send({ id, type: 'get_services' });
     return new Promise((resolve) => {
       const handler = (data: WebSocket.RawData): void => {
-        const msg = JSON.parse(data.toString());
-        if (msg.id === id) {
+        const msg = parseFrame(data);
+        if (msg?.id === id) {
           this.ws!.removeListener('message', handler);
           resolve(msg.result || {});
         }

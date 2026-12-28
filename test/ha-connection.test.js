@@ -279,3 +279,55 @@ test('a listener that throws does not keep a live event from the other listeners
   ha.sendAll(event('sensor.x', '1'));
   await until(() => reached);
 });
+
+test('invalid JSON does not break commands that are waiting for their reply', async (t) => {
+  const answers = {
+    'config/entity_registry/list': [{ id: 'entity' }],
+    'config/device_registry/list': [{ id: 'device' }],
+    'config/config_entries/list': [{ id: 'entry' }],
+    'config/entity_registry/update': {},
+    'config/entity_registry/remove': null,
+    'config/area_registry/list': [{ id: 'area' }],
+    'config/label_registry/list': [{ id: 'label' }],
+    get_config: { language: 'de-DE' },
+    get_services: { light: {} },
+  };
+  const ha = await fakeHa(t, {
+    reply: (msg, send) => {
+      if (!(msg.type in answers)) return false;
+      ha.sockets.at(-1).send('{"id": 1, "trunc');
+      ha.sockets.at(-1).send('null');
+      send({ id: msg.id, type: 'result', success: true, result: answers[msg.type] });
+    },
+  });
+  const client = ha.connector();
+  await client.connect();
+  assert.deepEqual(await client.getEntityRegistry(), [{ id: 'entity' }]);
+  assert.deepEqual(await client.getDeviceRegistry(), [{ id: 'device' }]);
+  assert.deepEqual(await client.getConfigEntries(), [{ id: 'entry' }]);
+  assert.deepEqual(await client.updateEntityRegistry('light.x', {}), { success: true });
+  assert.equal(await client.removeEntity('light.x'), true);
+  assert.deepEqual(await client.getHAMetadata(), {
+    areas: [{ id: 'area' }],
+    labels: [{ id: 'label' }],
+    language: 'de',
+  });
+  assert.deepEqual(await client.getServices(), { light: {} });
+});
+
+test('invalid JSON instead of the states fails connect, and the next attempt works', async (t) => {
+  let broken = true;
+  const ha = await fakeHa(t, {
+    states: [{ entity_id: 'sensor.x', state: '1', attributes: {} }],
+    reply: (msg) => {
+      if (msg.type !== 'get_states' || !broken) return false;
+      ha.sockets.at(-1).send('[{"entity_id": "sens');
+    },
+  });
+  const client = ha.connector();
+  assert.match(await outcomeOf(client.connect()), /closed the connection/);
+  assert.equal(client.isReady, false);
+  broken = false;
+  await client.connect();
+  assert.equal(client.states['sensor.x'].state, '1');
+});
