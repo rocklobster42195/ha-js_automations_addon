@@ -112,7 +112,7 @@ test('a lost connection makes the connector not ready, and commands say so', asy
 
   await assert.rejects(client.callService('light', 'turn_on', {}), /not connected/);
   assert.deepEqual(await client.sendCommand('x'), { success: false, error: 'not_ready' });
-  assert.deepEqual(await client.getEntityRegistry(), []);
+  await assert.rejects(client.getEntityRegistry(), /not connected/);
   assert.deepEqual(await client.getServices(), {});
   assert.deepEqual(await client.getHAMetadata(), { areas: [], labels: [], language: 'en' });
 });
@@ -200,6 +200,26 @@ test('parallel registry requests share one command; the next one asks again', as
   assert.equal(asked(), 1);
   await client.getEntityRegistry();
   assert.equal(asked(), 2);
+});
+
+test('a missing or failed registry answer is an error, not an empty registry', async (t) => {
+  let answer = null;
+  const ha = await fakeHa(t, {
+    reply: (msg, send) => {
+      if (msg.type !== 'config/entity_registry/list') return false;
+      if (answer) send({ id: msg.id, type: 'result', ...answer });
+    },
+  });
+  const client = ha.connector();
+  await client.connect();
+  const listeners = client.ws.listenerCount('message');
+
+  await assert.rejects(client.getEntityRegistry(30), /no answer within 30 ms/);
+  answer = { success: false, error: { code: 'unknown_error', message: 'still starting' } };
+  await assert.rejects(client.getEntityRegistry(), /still starting/);
+  answer = { success: true, result: [] };
+  assert.deepEqual(await client.getEntityRegistry(), [], 'a really empty registry is still valid');
+  assert.equal(client.ws.listenerCount('message'), listeners, 'no listener is left behind');
 });
 
 test('metadata combines areas, labels and the language', async (t) => {

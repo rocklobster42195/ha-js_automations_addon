@@ -252,7 +252,8 @@ class WorkerManager extends EventEmitter {
     try {
       const [areas, entityRegistry, deviceRegistry, labels, floors] = await Promise.all([
         this.haConnector.sendCommand('config/area_registry/list'),
-        this.haConnector.getEntityRegistry(),
+        // Without an answer the previous list stays in use.
+        this.haConnector.getEntityRegistry().catch(() => this.cachedEntityRegistry),
         this.haConnector.getDeviceRegistry(),
         this.haConnector.sendCommand('config/label_registry/list'),
         this.haConnector.getFloorRegistry(),

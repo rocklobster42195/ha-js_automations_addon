@@ -344,25 +344,30 @@ class HAConnector {
    * flood that visibly overwhelmed both HA and this addon for minutes at a
    * time. Concurrent callers now share a single in-flight request instead of
    * each firing their own.
+   *
+   * Rejects when there is no usable answer. An empty list would read as "HA knows none of our
+   * entities", and callers would then delete and recreate entities that are perfectly fine.
    */
-  async getEntityRegistry(): Promise<unknown[]> {
-    if (!this.isReady) return [];
+  async getEntityRegistry(timeoutMs = 5000): Promise<unknown[]> {
+    if (!this.isReady) throw new Error('Entity registry not available: not connected');
     if (this._entityRegistryInFlight) return this._entityRegistryInFlight;
     const id = this.msgId++;
+    const ws = this.ws!;
     this.send({ id, type: 'config/entity_registry/list' });
-    this._entityRegistryInFlight = new Promise<unknown[]>((resolve) => {
+    this._entityRegistryInFlight = new Promise<unknown[]>((resolve, reject) => {
       const handler = (data: WebSocket.RawData): void => {
         const msg = parseFrame(data);
-        if (msg?.id === id) {
-          this.ws!.removeListener('message', handler);
-          resolve(msg.result || []);
-        }
+        if (msg?.id !== id) return;
+        clearTimeout(timer);
+        ws.removeListener('message', handler);
+        if (Array.isArray(msg.result)) resolve(msg.result);
+        else reject(new Error(`Entity registry not available: ${msg.error?.message || 'unexpected answer'}`));
       };
-      this.ws!.on('message', handler);
-      setTimeout(() => {
-        this.ws!.removeListener('message', handler);
-        resolve([]);
-      }, 5000);
+      const timer = setTimeout(() => {
+        ws.removeListener('message', handler);
+        reject(new Error(`Entity registry not available: no answer within ${timeoutMs} ms`));
+      }, timeoutMs);
+      ws.on('message', handler);
     }).finally(() => {
       this._entityRegistryInFlight = null;
     });

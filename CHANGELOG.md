@@ -23,6 +23,7 @@ On the _JS Automations_ device (needs MQTT):
 **Entities**
 
 - `@expose` switches and buttons are no longer removed and recreated on every start
+- Entities keep their last value when Home Assistant answers too slowly during its start. Before, they were deleted and recreated as `unknown`
 - Cleaning up old entities no longer removes entities of other scripts
 - Running scripts show as online again after an MQTT reconnect
 - A failing area lookup no longer aborts `ha.register()`

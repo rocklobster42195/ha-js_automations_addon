@@ -431,9 +431,11 @@ class EntityManager {
     // dissolve the mapping, so the follow-up config creates a fresh entity correctly.
     let needsTopicClear = false;
     let alreadyCorrect = false; // entity already in HA registry at the correct entity_id
+    let registryKnown = false; // false = HA gave no answer, which says nothing about the entity
     if (this.haConnection.isReady) {
       try {
-        const entityReg: any[] = (await this.haConnection.getEntityRegistry()) as any[];
+        const entityReg = await this._readRegistryForRegistration();
+        registryKnown = true;
 
         const removeStale = async (stale: any): Promise<void> => {
           this.workerManager.emit('log', {
@@ -547,8 +549,11 @@ class EntityManager {
     // Skip the topic clear if the entity is already correctly placed in HA's registry.
     // Clearing when already correct causes a race: MQTT drop + registry-still-present
     // → republish creates _2 instead of updating the existing entity in-place.
+    //
+    // Without an answer from HA nothing is cleared: the entity is most likely fine, and the
+    // ACK poll below repairs a wrong entity_id once HA answers.
     const isNewEntity = !this.workerManager.nativeEntities.has(entityId);
-    if ((needsTopicClear || isNewEntity) && !alreadyCorrect) {
+    if ((needsTopicClear || (isNewEntity && registryKnown)) && !alreadyCorrect) {
       this.mqttManager.publish(discoveryTopic, '', { retain: true });
     }
 
@@ -556,7 +561,8 @@ class EntityManager {
 
     // For already-correct entities, skip the initial-state publish: the MQTT broker
     // already holds the retained state, so publishing 'unknown' here would overwrite
-    // the live entity state before ha.update() can set the real value.
+    // the live entity state before ha.update() can set the real value. The same goes for
+    // an entity we know from before when HA did not answer (busy while booting).
     //
     // The registry audit above awaits several HA round-trips, so a script that calls
     // ha.update() for this same entity right after ha.register() (a common pattern —
@@ -566,9 +572,10 @@ class EntityManager {
     // time we get here — publishing our own stale placeholder now would clobber it.
     const raceWinner = this.workerManager.lastPublishedEntityState.get(entityId);
     const initialState = config.initial_state !== undefined ? config.initial_state : 'unknown';
+    const mayHoldState = alreadyCorrect || (!registryKnown && (!isNewEntity || !!this.haConnection.states?.[entityId]));
     if (raceWinner) {
       this.mqttManager.publishEntityState(payload, raceWinner.state, raceWinner.attributes);
-    } else if (!alreadyCorrect || config.initial_state !== undefined) {
+    } else if (!mayHoldState || config.initial_state !== undefined) {
       const initialAttributes = { icon: fallbackIcon, ...config.attributes };
       this.workerManager.lastPublishedEntityState.set(entityId, {
         state: initialState,
@@ -632,7 +639,14 @@ class EntityManager {
         return;
       }
       try {
-        const entityReg: any[] = (await this.haConnection.getEntityRegistry()) as any[];
+        let entityReg: any[];
+        try {
+          entityReg = (await this.haConnection.getEntityRegistry()) as any[];
+        } catch {
+          // No answer (HA busy or reconnecting) — retry.
+          setTimeout(() => poll(attempt + 1), POLL_INTERVAL);
+          return;
+        }
 
         // Find ALL entries for our unique_id — there can be more than one if a stale _2
         // and a correct entity coexist with the same unique_id (e.g. after a partial
@@ -743,6 +757,19 @@ class EntityManager {
     };
 
     setTimeout(() => poll(0), 500 + stagger);
+  }
+
+  /**
+   * Entity registry for a registration, with one retry because HA can be too busy to answer while it boots.
+   * Both attempts together stay below the ~15s that handleEntityStateUpdate() waits for a new entity.
+   */
+  private async _readRegistryForRegistration(): Promise<any[]> {
+    try {
+      return (await this.haConnection.getEntityRegistry()) as any[];
+    } catch {
+      await new Promise((r) => setTimeout(r, 1000));
+      return (await this.haConnection.getEntityRegistry()) as any[];
+    }
   }
 
   /**
@@ -1206,7 +1233,7 @@ class EntityManager {
    * Compares the Home Assistant entity registry with local scripts.
    * 1. Removes entities in HA that no longer have a corresponding script file.
    * 2. Ensures all @expose entities exist (Self-Healing).
-   * @returns false when skipped because HA or MQTT is not connected, true after a full run.
+   * @returns false when skipped because HA or MQTT is not connected or HA did not answer, true after a full run.
    */
   async cleanupOrphanedEntities(activeScriptNames: string[]): Promise<boolean> {
     // Ensure connection to both HA (for registry access) and MQTT (for purging retained messages).
@@ -1218,7 +1245,17 @@ class EntityManager {
       level: 'debug',
     });
 
-    const entityReg: any[] = (await this.haConnection.getEntityRegistry()) as any[];
+    let entityReg: any[];
+    try {
+      entityReg = (await this.haConnection.getEntityRegistry()) as any[];
+    } catch (err: any) {
+      this.workerManager.emit('log', {
+        source: 'System',
+        message: `[EntityManager] Entity cleanup skipped: ${err.message}`,
+        level: 'warn',
+      });
+      return false;
+    }
     const deviceReg: any[] = (await this.haConnection.getDeviceRegistry()) as any[];
 
     // CLEANUP RELIC: Specifically target stubborn legacy entities or prefixed ghost variations.
@@ -1450,7 +1487,12 @@ class EntityManager {
     });
 
     const devices: any[] = (await this.haConnection.getDeviceRegistry()) as any[];
-    const entities: any[] = (await this.haConnection.getEntityRegistry()) as any[];
+    let entities: any[];
+    try {
+      entities = (await this.haConnection.getEntityRegistry()) as any[];
+    } catch {
+      return; // Diagnostic only; without the entity list every device would look orphaned.
+    }
 
     // Get all devices managed by this integration
     const ourDevices = devices.filter((d) => d.manufacturer === 'JS Automations');

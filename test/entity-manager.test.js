@@ -277,3 +277,68 @@ test('the orphan cleanup does not remove an @expose switch of an existing script
   await t.em.cleanupOrphanedEntities(['matter']);
   assert.deepEqual(t.removed, []);
 });
+
+// Registers sensor.foo of a.ts against a registry that fails the first `failures` times and reports what was done to it.
+async function registerWithFailingRegistry({ failures, known = true, registry = [], states = {}, config = {} }) {
+  const t = make({ states });
+  let calls = 0;
+  const deleted = [];
+  const published = [];
+  t.em.haConnection.getEntityRegistry = async () => {
+    if (calls++ < failures) throw new Error('Entity registry not available: no answer within 5000 ms');
+    return registry;
+  };
+  t.em.haConnection.deleteState = async (id) => deleted.push(id);
+  t.em.mqttManager.publishEntityState = (_config, state) => published.push(state);
+  if (known) t.em.workerManager.nativeEntities.set('sensor.foo', {});
+  await t.em.handleDynamicEntity({ filename: 'a.ts', entityId: 'sensor.foo', config: { name: 'Foo', ...config } });
+  const discovery = t.published.filter(([topic]) => topic === 'homeassistant/sensor/foo/config').map(([, p]) => p);
+  return { calls, deleted, removed: t.removed, discovery, states: published };
+}
+
+test('a registration without an answer from Home Assistant keeps the entity and its value', async () => {
+  const r = await registerWithFailingRegistry({ failures: Infinity, states: { 'sensor.foo': { state: '30' } } });
+  assert.equal(r.calls, 2, 'asked once more before giving up');
+  assert.deepEqual(r.deleted, [], 'the state is not deleted');
+  assert.deepEqual(r.removed, []);
+  assert.equal(r.discovery.length, 1, 'only the config is published');
+  assert.ok(r.discovery[0], 'the discovery topic is not cleared');
+  assert.deepEqual(r.states, [], 'the retained value is not overwritten');
+});
+
+test('the retry sees that the entity is already correct', async () => {
+  const r = await registerWithFailingRegistry({
+    failures: 1,
+    registry: [{ entity_id: 'sensor.foo', unique_id: 'jsa_a_foo', platform: 'mqtt' }],
+    states: { 'sensor.foo': { state: '30' } },
+  });
+  assert.equal(r.calls, 2);
+  assert.deepEqual([r.deleted, r.states], [[], []]);
+});
+
+test('without an answer a new entity still gets its first state, and an explicit initial_state is published', async () => {
+  const [fresh, explicit] = await Promise.all([
+    registerWithFailingRegistry({ failures: Infinity, known: false }),
+    registerWithFailingRegistry({ failures: Infinity, config: { initial_state: '5' } }),
+  ]);
+  assert.deepEqual(fresh.states, ['unknown']);
+  assert.ok(fresh.discovery.every(Boolean), 'nothing is cleared');
+  assert.deepEqual(explicit.states, ['5']);
+});
+
+test('with an answer a real orphaned state is still deleted', async () => {
+  const r = await registerWithFailingRegistry({ failures: 0, states: { 'sensor.foo': { state: '30' } } });
+  assert.deepEqual(r.deleted, ['sensor.foo']);
+  assert.deepEqual(r.states, ['unknown']);
+});
+
+test('the orphan cleanup is skipped without an answer, and reports that it did not run', async () => {
+  const t = make();
+  t.em.workerManager.scriptEntityMap.set('gone.ts', new Set(['sensor.x']));
+  t.em.haConnection.getEntityRegistry = async () => {
+    throw new Error('Entity registry not available: no answer within 5000 ms');
+  };
+  assert.equal(await t.em.cleanupOrphanedEntities(['demo']), false);
+  assert.deepEqual([t.removed, t.removedScripts], [[], []]);
+  assert.ok(t.logs.some((l) => l.level === 'warn' && /cleanup skipped/.test(l.message)));
+});
