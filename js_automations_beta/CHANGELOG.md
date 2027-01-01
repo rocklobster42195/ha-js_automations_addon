@@ -1,3 +1,10 @@
+## [3.3.0-beta.3] - 2027-01-01
+
+- fix(entities): keep entity values when Home Assistant is too slow to answer at startup
+- docs: hand-written 3.3.0-beta.2 changelog entry
+
+---
+
 ## [3.3.0-beta.2] - 2026-12-28
 
 - Fix: a damaged message from Home Assistant can no longer stop the whole add-on
